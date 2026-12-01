@@ -90,6 +90,14 @@ All previews below are real 1080p60 code renders.
 
 </details>
 
+## Audio (No Suno Required)
+
+| Mode | How it works |
+|---|---|
+| **Built-in Synth (Default)** | Zero setup — [`scripts/synth_bgm.py`](scripts/synth_bgm.py) generates style-matched 4-act BGM + foley locally with NumPy |
+| **Any Local Track (Recommended)** | Drop any `.mp3` / `.wav` / `.m4a` — [`scripts/beat_probe.py`](scripts/beat_probe.py) auto-detects BPM & bar energy to lock every cut |
+| **Suno MCP (Optional)** | Used automatically only if installed & approved; swap any rendered BGM losslessly in 1s via `ffmpeg -c:v copy` |
+
 ## Outputs & Requirements
 
 - **Outputs**: `*_1080p60.mp4` (music + foley), `*_bgm_only_1080p60.mp4` (clean BGM), editable HTML/WebGL2 source, Python foley script, and 16-frame `qa_sheet.png`.

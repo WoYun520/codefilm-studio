@@ -90,6 +90,14 @@ ln -s "$(pwd)" ~/.gemini/config/skills/codefilm-studio # Antigravity
 
 </details>
 
+## 音频方案（无需 Suno）
+
+| 模式 | 说明 |
+|---|---|
+| **内置程序化合成（默认保底）** | 零配置 — [`scripts/synth_bgm.py`](scripts/synth_bgm.py) 用纯 NumPy 本地生成 4 段式配乐与同调性音效 |
+| **任意本地音乐（推荐）** | 扔入任意 `.mp3` / `.wav` / `.m4a` — [`scripts/beat_probe.py`](scripts/beat_probe.py) 自动测拍并让每个切镜踩点 |
+| **Suno MCP（可选增强）** | 仅在已连接且用户同意时调用；已渲染成片也支持 `ffmpeg -c:v copy` 1 秒无损换歌 |
+
 ## 产物与依赖
 
 - **产物**：`*_1080p60.mp4`（配乐 + 音效）、`*_bgm_only_1080p60.mp4`（纯配乐）、单文件 HTML/WebGL2 源码、Python 音效脚本与 16 帧 `qa_sheet.png`。
