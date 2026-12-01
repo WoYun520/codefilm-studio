@@ -40,11 +40,14 @@ if [[ -n "${QA_DIR}" ]]; then
   rm -rf "${QA_DIR}"
 fi
 
-echo "=== FFPROBE VERIFICATION ==="
-ffprobe -v error -select_streams v:0 \
-  -show_entries stream=width,height,r_frame_rate,nb_frames,duration \
-  -of default=nw=1 "${MAIN_MP4}"
-
-echo "=== AUDIO LOUDNESS QA ==="
-ffmpeg -i "${MAIN_MP4}" -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume"
+echo "=== AUTOMATED DELIVERY QA ==="
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "${SCRIPT_DIR}/verify_film.py" ]]; then
+  python3 "${SCRIPT_DIR}/verify_film.py" "${MAIN_MP4}"
+else
+  ffprobe -v error -select_streams v:0 \
+    -show_entries stream=width,height,r_frame_rate,nb_frames,duration \
+    -of default=nw=1 "${MAIN_MP4}"
+  ffmpeg -i "${MAIN_MP4}" -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume"
+fi
 ls -lh "${MAIN_MP4}" "${BGM_MP4}"

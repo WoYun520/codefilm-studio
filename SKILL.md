@@ -101,7 +101,7 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
        --width 1920 --height 1080 --workers 2 --format jpeg \
        --total <N> --frames all
      ```
-   - Mux BOTH CRF-15 masters, delete temporary frame directories, and verify with `ffprobe` + `volumedetect`:
+   - Mux BOTH CRF-15 masters, delete temporary frame directories, and automatically run `scripts/verify_film.py` (video spec, `+faststart`, A/V sync, loudness, blackout & freeze scan):
      ```bash
      bash scripts/mux_dual_masters.sh \
        <project>/frames \
