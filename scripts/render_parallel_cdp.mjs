@@ -58,9 +58,6 @@ async function runWorker(workerId, frameList, opts, basePort, chromeBin) {
     `--user-data-dir=${userDataDir}`,
     "about:blank"
   ];
-  if (process.platform === "darwin") {
-    chromeArgs.splice(2, 0, "--use-gl=angle", "--use-angle=metal");
-  }
 
   const chrome = spawn(chromeBin, chromeArgs, { stdio: "ignore" });
   try {
@@ -83,6 +80,12 @@ async function runWorker(workerId, frameList, opts, basePort, chromeBin) {
 
     let mid = 1;
     const pending = new Map();
+    const failAll = (err) => {
+      for (const { rej } of pending.values()) rej(err);
+      pending.clear();
+    };
+    ws.addEventListener("error", () => failAll(new Error(`Worker ${workerId}: CDP WebSocket error`)));
+    ws.addEventListener("close", (ev) => failAll(new Error(`Worker ${workerId}: CDP WebSocket closed (code ${ev.code})`)));
     ws.addEventListener("message", ev => {
       const m = JSON.parse(ev.data);
       if (m.id && pending.has(m.id)) {
@@ -93,7 +96,16 @@ async function runWorker(workerId, frameList, opts, basePort, chromeBin) {
     });
     const send = (method, params = {}) => new Promise((res, rej) => {
       const id = mid++;
-      pending.set(id, { res, rej });
+      const timer = setTimeout(() => {
+        if (pending.has(id)) {
+          pending.delete(id);
+          rej(new Error(`Worker ${workerId}: CDP timeout on ${method}`));
+        }
+      }, 30000);
+      pending.set(id, {
+        res: (v) => { clearTimeout(timer); res(v); },
+        rej: (e) => { clearTimeout(timer); rej(e); }
+      });
       ws.send(JSON.stringify({ id, method, params }));
     });
 
@@ -115,7 +127,7 @@ async function runWorker(workerId, frameList, opts, basePort, chromeBin) {
     const ext = opts.format === "jpeg" ? "jpg" : "png";
     for (const f of frameList) {
       await send("Runtime.evaluate", {
-        expression: `Promise.resolve(window.setFrame(${f})).then(() => new Promise(r => requestAnimationFrame(() => r(true))))`,
+        expression: `Promise.resolve(window.setFrame(${f})).then(() => true)`,
         awaitPromise: true,
         returnByValue: true
       });
