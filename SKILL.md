@@ -1,6 +1,6 @@
 ---
 name: codefilm-studio
-description: Zero-dependency pure-code WebGL2 & HTML5 Canvas 1080p60 commercial film studio for AI agents — 1 unified director skill backed by 32 trademark-safe on-demand aesthetic Style Packs (SaaS/AI tools, editorial manifestos, hardware/optics, fintech/markets, gamified/sci-fi), composable optical/motion primitives, mandatory 16-frame visual QA, and dual-master beat-synced audio mixing (zero Blender, zero AI video credits). Use whenever the user asks to make a commercial launch film, product promo video, SaaS demo, hardware reveal, data explainer, or GitHub repo showcase in any named aesthetic style, or asks to recommend and mix styles for their product ("做个产品宣传片", "商业发布片", "纯代码视频", "SaaS 宣传视频", "硬件发布会视频", "金融终端视频", "产品演示大片", "codefilm-studio").
+description: Zero-dependency pure-code WebGL2 & HTML5 Canvas 1080p60 commercial film studio for AI agents — 1 unified director skill backed by 33 trademark-safe on-demand aesthetic Style Packs (SaaS/AI tools, editorial manifestos, hardware/optics, fintech/markets, tactile 3D/gamified/sci-fi), composable optical/motion primitives, mandatory 16-frame visual QA, and dual-master beat-synced audio mixing (zero Blender, zero AI video credits). Use whenever the user asks to make a commercial launch film, product promo video, SaaS demo, hardware reveal, data explainer, or GitHub repo showcase in any named aesthetic style, or asks to recommend and mix styles for their product ("做个产品宣传片", "商业发布片", "纯代码视频", "SaaS 宣传视频", "硬件发布会视频", "金融终端视频", "产品演示大片", "codefilm-studio").
 ---
 
 # CodeFilm Studio — Unified Pure-Code 1080p60 Commercial Film Director
@@ -15,7 +15,7 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 
 ---
 
-## 1. Style Pack Selector (32 Verified Packs · 5 Commercial Categories)
+## 1. Style Pack Selector (33 Verified Packs · 5 Commercial Categories)
 
 ### A. SaaS, AI Tools & Developer Cinema
 | Pack ID | Aesthetic Inspiration | Best For |
@@ -68,6 +68,7 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 | `30-cosmos-starfield-chronicle` | Grok Deep-Space Cosmic Chronicle | Frontier science, space-tech, ambitious AI |
 | `31-phosphor-crt-arcade` | 1989 Retro Phosphor CRT Terminal | Retro dev tools, indie games, hacker culture |
 | `32-high-contrast-mincho-teaser` | Anno / Matisse Mincho Kinetic | High-drama event teasers & anime-inspired drops |
+| `33-inflatable-ceramic-3d` | Airbnb 2025 × Spline Matte Ceramic 3D | Consumer apps, 3D icon reveals, soft-body tactile UI |
 
 ---
 

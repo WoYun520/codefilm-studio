@@ -57,6 +57,7 @@ STYLE_DEFAULTS = {
     "30-cosmos-starfield-chronicle": ("tactical-tension", 114.0, "Cm"),
     "31-phosphor-crt-arcade": ("tech-pulse", 126.0, "Am"),
     "32-high-contrast-mincho-teaser": ("kinetic-drums", 136.0, "Dm"),
+    "33-inflatable-ceramic-3d": ("playful-marimba", 120.0, "F"),
 }
 
 

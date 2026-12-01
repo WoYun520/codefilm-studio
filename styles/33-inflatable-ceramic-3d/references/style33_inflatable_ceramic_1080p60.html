@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Mochi — Tactile 3D Soft-Body Launch Film (1080p60)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #F5F2EC;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    display: block;
+  }
+  #gl { z-index: 1; }
+  #hud { z-index: 2; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="gl" width="1920" height="1080"></canvas>
+<canvas id="hud" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  const W = 1920, H = 1080, FPS = 60, TOTAL_FRAMES = 1920; // 32.00s @ 120.0 BPM (16 bars)
+  const glCanvas = document.getElementById('gl');
+  const hudCanvas = document.getElementById('hud');
+  const gl = glCanvas.getContext('webgl2', {
+    antialias: true,
+    preserveDrawingBuffer: true,
+    alpha: false,
+    powerPreference: 'high-performance'
+  });
+  const ctx = hudCanvas.getContext('2d');
+  if (!gl) throw new Error('WebGL2 unavailable');
+
+  const VS = `#version 300 es
+  in vec2 a_pos;
+  out vec2 v_uv;
+  void main() {
+    v_uv = a_pos * 0.5 + 0.5;
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+  }`;
+
+  const FS = `#version 300 es
+  precision highp float;
+
+  in vec2 v_uv;
+  out vec4 fragColor;
+
+  uniform vec2 u_res;
+  uniform float u_time;
+  uniform int u_scene;
+  uniform float u_st;       // local scene time [0..4]
+  uniform float u_beat;     // beat pulse [0..1]
+  uniform vec4 u_p0;        // scene animation params A
+  uniform vec4 u_p1;        // scene animation params B
+  uniform vec3 u_lightDir;  // studio soft-box key light dir
+  uniform vec3 u_camPos;
+  uniform vec3 u_camTarget;
+  uniform float u_fov;
+
+  // --- Tactile Matte Ceramic / Soft-Body Color Swatches (Linear calibrated for ACES) ---
+  const vec3 COL_FLOOR   = vec3(1.18, 1.15, 1.10);
+  const vec3 COL_BISQUE  = vec3(1.04, 1.00, 0.94);
+  const vec3 COL_CORAL   = vec3(0.92, 0.34, 0.23);
+  const vec3 COL_SAGE    = vec3(0.40, 0.62, 0.49);
+  const vec3 COL_COBALT  = vec3(0.24, 0.44, 0.80);
+  const vec3 COL_OCHRE   = vec3(0.95, 0.69, 0.22);
+  const vec3 COL_BRASS   = vec3(0.86, 0.72, 0.43);
+  const vec3 COL_DARK    = vec3(0.08, 0.08, 0.085);
+
+  // --- Utilities ---
+  mat2 rot2(float a) {
+    float c = cos(a), s = sin(a);
+    return mat2(c, -s, s, c);
+  }
+
+  float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
+  }
+
+  float noise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float n000 = hash31(i + vec3(0,0,0));
+    float n100 = hash31(i + vec3(1,0,0));
+    float n010 = hash31(i + vec3(0,1,0));
+    float n110 = hash31(i + vec3(1,1,0));
+    float n001 = hash31(i + vec3(0,0,1));
+    float n101 = hash31(i + vec3(1,0,1));
+    float n011 = hash31(i + vec3(0,1,1));
+    float n111 = hash31(i + vec3(1,1,1));
+    float nx00 = mix(n000, n100, f.x);
+    float nx10 = mix(n010, n110, f.x);
+    float nx01 = mix(n001, n101, f.x);
+    float nx11 = mix(n011, n111, f.x);
+    return mix(mix(nx00, nx10, f.y), mix(nx01, nx11, f.y), f.z);
+  }
+
+  // --- Analytical SDF Primitives ---
+  float sdSphere(vec3 p, float r) {
+    return length(p) - r;
+  }
+
+  float sdRoundBox(vec3 p, vec3 b, float r) {
+    vec3 q = abs(p) - b;
+    return length(max(q, 0.0)) + min(max(q.x, max(q.y, q.z)), 0.0) - r;
+  }
+
+  float sdTorus(vec3 p, vec2 t) {
+    vec2 q = vec2(length(p.xz) - t.x, p.y);
+    return length(q) - t.y;
+  }
+
+  float sdCapsule(vec3 p, vec3 a, vec3 b, float r) {
+    vec3 pa = p - a, ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h) - r;
+  }
+
+  float sdCylinder(vec3 p, float r, float h, float cr) {
+    vec2 d = abs(vec2(length(p.xz), p.y)) - vec2(r, h);
+    return min(max(d.x, d.y), 0.0) + length(max(d, 0.0)) - cr;
+  }
+
+  // Inflated pillow cushion: rounded box + gentle pneumatic dome bulge (Lipschitz-safe)
+  float sdPillow(vec3 p, vec3 b, float r, float puff) {
+    float d = sdRoundBox(p, b, r);
+    vec2 uv = clamp(p.xz / (b.xz + r + 0.001), -1.0, 1.0);
+    float dome = (1.0 - dot(uv, uv) * 0.52) * puff;
+    float seam = exp(-abs(p.y) * 14.0) * 0.016 * clamp(puff * 3.0, 0.0, 1.0);
+    return (d - max(0.0, dome) + seam) * 0.78;
+  }
+
+  // Scene hit record: (distance, material_id, color_rgb)
+  // matType encoded in meta.x: 0.0 = floor, 1.0 = matte clay/ceramic, 2.0 = satin brass, 3.0 = obsidian glass
+  struct Hit {
+    float d;
+    vec3 col;
+    float mat;
+  };
+
+  Hit opUnion(Hit a, Hit b) {
+    if (a.d < b.d) return a;
+    return b;
+  }
+
+  Hit opSmoothUnion(Hit a, Hit b, float k) {
+    float h = clamp(0.5 + 0.5 * (b.d - a.d) / k, 0.0, 1.0);
+    float d = mix(b.d, a.d, h) - k * h * (1.0 - h);
+    vec3 col = mix(b.col, a.col, h);
+    float mat = mix(b.mat, a.mat, h);
+    return Hit(d, col, mat);
+  }
+
+  Hit opSub(Hit a, float dSub, vec3 subCol, float subMat) {
+    if (-dSub > a.d) {
+      return Hit(-dSub, subCol, subMat);
+    }
+    return a;
+  }
+
+  // Volume-preserving squash-and-stretch domain transform around local base y=0
+  vec3 squashP(vec3 p, float sy) {
+    float invSy = 1.0 / max(0.35, sy);
+    float sxz = sqrt(max(0.35, sy));
+    return vec3(p.x * sxz, p.y * invSy, p.z * sxz);
+  }
+
+  // --- Scene 0: The Inflation (Flat tile swells into plump ceramic cushion) ---
+  Hit mapScene0(vec3 p) {
+    float infl = u_p0.x;      // 0 -> 1.08 -> 1.0
+    float tilt = u_p0.y;
+    float pearlAng = u_p0.z;
+
+    vec3 q = p - vec3(0.0, -0.22 + infl * 0.34, 0.0);
+    q.yz *= rot2(tilt);
+    q.xz *= rot2(0.28 + sin(u_st * 1.1) * 0.14);
+
+    float halfH = mix(0.038, 0.24, clamp(infl, 0.0, 1.15));
+    float rad   = mix(0.048, 0.25, clamp(infl, 0.0, 1.15));
+    float puff  = max(0.0, infl) * 0.16;
+    float dMain = sdPillow(q, vec3(0.56, halfH, 0.56), rad, puff);
+    Hit res = Hit(dMain, COL_CORAL, 1.0);
+
+    // Floating bisque companion pearl orbiting softly top-right
+    float pr = smoothstep(0.35, 1.0, infl) * 0.24;
+    if (pr > 0.005) {
+      vec3 pp = p - vec3(1.18 + cos(pearlAng) * 0.28, 0.36 + sin(u_st * 2.2) * 0.10, 0.25 + sin(pearlAng) * 0.35);
+      Hit pearl = Hit(sdSphere(pp, pr), COL_BISQUE, 1.0);
+      res = opUnion(res, pearl);
+    }
+
+    // Floating ochre ceramic sphere upper-left (well clear of bottom-left typography!)
+    float pr2 = smoothstep(0.50, 1.0, infl) * 0.18;
+    if (pr2 > 0.005) {
+      vec3 pp2 = p - vec3(-1.32, 0.28 + sin(u_st * 2.0 + 1.4) * 0.09, 0.32);
+      res = opUnion(res, Hit(sdSphere(pp2, pr2), COL_OCHRE, 1.0));
+    }
+    return res;
+  }
+
+  // --- Scene 1: Drop & Squish Physics (3 Tactile Objects Bounce & Compress) ---
+  Hit mapScene1(vec3 p) {
+    float floorY = -1.10;
+    // Object 1: Sage Sphere (left)
+    float y1 = u_p0.x, sy1 = u_p0.y;
+    vec3 q1 = p - vec3(-1.38, floorY + y1, 0.12);
+    q1 = squashP(q1, sy1);
+    float d1 = sdSphere(q1 - vec3(0.0, 0.58, 0.0), 0.58) * min(sy1, 1.0 / sqrt(sy1));
+    Hit res = Hit(d1, COL_SAGE, 1.0);
+
+    // Object 2: Ochre Plump Torus (center)
+    float y2 = u_p0.z, sy2 = u_p0.w;
+    vec3 q2 = p - vec3(0.02, floorY + y2, -0.10);
+    q2 = squashP(q2, sy2);
+    q2 -= vec3(0.0, 0.62, 0.0);
+    q2.xy *= rot2(0.18 * sin(u_st * 2.8) * exp(-max(0.0, u_st - 1.0) * 0.5));
+    q2.yz *= rot2(1.18);
+    float d2 = sdTorus(q2, vec2(0.46, 0.25)) * min(sy2, 1.0 / sqrt(sy2));
+    res = opUnion(res, Hit(d2, COL_OCHRE, 1.0));
+
+    // Object 3: Cobalt Soft Capsule (right)
+    float y3 = u_p1.x, sy3 = u_p1.y;
+    vec3 q3 = p - vec3(1.42, floorY + y3, 0.18);
+    q3 = squashP(q3, sy3);
+    q3 -= vec3(0.0, 0.68, 0.0);
+    q3.xy *= rot2(-0.22 + 0.14 * sin(u_st * 3.1));
+    float d3 = sdCapsule(q3, vec3(0.0, -0.34, 0.0), vec3(0.0, 0.34, 0.0), 0.34) * min(sy3, 1.0 / sqrt(sy3));
+    res = opUnion(res, Hit(d3, COL_COBALT, 1.0));
+
+    return res;
+  }
+
+  // --- Scene 2: Biomorphic Metaball Fusion (Smooth smin Clay Morph) ---
+  Hit mapScene2(vec3 p) {
+    float mergeT = u_p0.x;   // 0 -> 1 smooth union strength
+    float orbit  = u_p0.y;
+    float pulse  = 1.0 + 0.045 * u_beat;
+
+    vec3 q = p - vec3(0.0, 0.26, 0.0);
+    q.xz *= rot2(orbit * 0.42);
+
+    // Keep distinct sculptural lobes even at peak union (never collapses into a single potato!)
+    float spread = mix(1.38, 0.84, mergeT);
+    float k = mix(0.24, 0.44, mergeT);
+
+    vec3 p1 = q - vec3(-spread * 0.92, 0.16 * sin(u_st * 1.8), 0.18 * cos(u_st * 1.5));
+    vec3 p2 = q - vec3( spread * 0.88, -0.14 * cos(u_st * 1.6), -0.20 * sin(u_st * 1.3));
+    vec3 p3 = q - vec3( 0.10 * cos(u_st * 2.0), spread * 0.64, 0.22 * sin(u_st * 1.8));
+    vec3 p4 = q - vec3(-0.12 * sin(u_st * 1.5), -spread * 0.46, -0.28 * cos(u_st * 1.9));
+
+    Hit h1 = Hit(sdSphere(p1, 0.58 * pulse), COL_CORAL, 1.0);
+    Hit h2 = Hit(sdSphere(p2, 0.54), COL_SAGE, 1.0);
+    Hit h3 = Hit(sdSphere(p3, 0.48), COL_OCHRE, 1.0);
+    Hit h4 = Hit(sdSphere(p4, 0.50), COL_BISQUE, 1.0);
+
+    Hit res = opSmoothUnion(h1, h2, k);
+    res = opSmoothUnion(res, h3, k);
+    res = opSmoothUnion(res, h4, k);
+
+    // Small cobalt satellite droplet orbiting smoothly outside
+    vec3 p5 = q - vec3(cos(u_st * 1.45) * 1.48, 0.12 + sin(u_st * 2.1) * 0.42, sin(u_st * 1.45) * 0.88);
+    res = opSmoothUnion(res, Hit(sdSphere(p5, 0.22), COL_COBALT, 1.0), 0.30);
+    return res;
+  }
+
+  // --- Scene 3: Tactile Icon Trio (Home / Weather Cloud+Sun / Studio Camera) ---
+  Hit mapIconHome(vec3 p) {
+    // Bisque rounded cushion house body
+    float dBody = sdRoundBox(p - vec3(0.0, -0.20, 0.0), vec3(0.40, 0.32, 0.34), 0.13);
+    Hit h = Hit(dBody, COL_BISQUE, 1.0);
+
+    // Coral puffy pitched gabled roof (^ shape: left rises up-right, right descends down-right!)
+    vec3 prL = p - vec3(-0.24, 0.34, 0.0);
+    prL.xy *= rot2(-0.70);
+    float dRoofL = sdRoundBox(prL, vec3(0.38, 0.085, 0.42), 0.10);
+
+    vec3 prR = p - vec3(0.24, 0.34, 0.0);
+    prR.xy *= rot2(0.70);
+    float dRoofR = sdRoundBox(prR, vec3(0.38, 0.085, 0.42), 0.10);
+
+    Hit roof = opSmoothUnion(Hit(dRoofL, COL_CORAL, 1.0), Hit(dRoofR, COL_CORAL, 1.0), 0.09);
+    h = opUnion(h, roof);
+
+    // Warm brass mini chimney tucked nicely on right roof slope
+    float dChim = sdRoundBox(p - vec3(0.28, 0.46, -0.05), vec3(0.075, 0.16, 0.075), 0.045);
+    h = opUnion(h, Hit(dChim, COL_BRASS, 2.0));
+
+    // Recessed arched doorway (carved softly with warm dark interior)
+    float dDoor = sdCapsule(p - vec3(0.0, -0.34, 0.42), vec3(0.0, -0.16, 0.0), vec3(0.0, 0.08, 0.0), 0.15);
+    h = opSub(h, dDoor, COL_DARK, 1.0);
+    return h;
+  }
+
+  Hit mapIconWeather(vec3 p) {
+    // Glowing butter-ochre ceramic sun peeking top-right
+    float dSun = sdSphere(p - vec3(0.34, 0.32, -0.22), 0.42);
+    Hit h = Hit(dSun, COL_OCHRE, 1.0);
+
+    // Puffy 4-sphere bisque cloud
+    Hit c1 = Hit(sdSphere(p - vec3(-0.32, -0.12, 0.14), 0.34), COL_BISQUE, 1.0);
+    Hit c2 = Hit(sdSphere(p - vec3( 0.04,  0.06, 0.16), 0.42), COL_BISQUE, 1.0);
+    Hit c3 = Hit(sdSphere(p - vec3( 0.38, -0.12, 0.14), 0.31), COL_BISQUE, 1.0);
+    Hit c4 = Hit(sdRoundBox(p - vec3(0.02, -0.22, 0.14), vec3(0.42, 0.16, 0.22), 0.16), COL_BISQUE, 1.0);
+    Hit cloud = opSmoothUnion(opSmoothUnion(c1, c2, 0.22), opSmoothUnion(c3, c4, 0.22), 0.22);
+    h = opUnion(h, cloud);
+    return h;
+  }
+
+  Hit mapIconCamera(vec3 p) {
+    // Chunky sage matte-ceramic camera body
+    float dBody = sdRoundBox(p - vec3(0.0, -0.05, 0.0), vec3(0.54, 0.36, 0.24), 0.16);
+    // Top viewfinder bump
+    float dTop = sdRoundBox(p - vec3(-0.08, 0.38, -0.02), vec3(0.22, 0.12, 0.18), 0.09);
+    Hit h = opSmoothUnion(Hit(dBody, COL_SAGE, 1.0), Hit(dTop, COL_SAGE, 1.0), 0.10);
+
+    // Coral shutter button on top-right
+    float dShut = sdCylinder(p - vec3(0.38, 0.46, 0.0), 0.09, 0.06, 0.04);
+    h = opUnion(h, Hit(dShut, COL_CORAL, 1.0));
+
+    // Bisque outer lens ring
+    vec3 pl = p - vec3(0.0, -0.05, 0.36);
+    pl.yz *= rot2(1.5708);
+    float dRing = sdCylinder(pl, 0.27, 0.10, 0.06);
+    h = opUnion(h, Hit(dRing, COL_BISQUE, 1.0));
+
+    // Glossy obsidian inner glass dome
+    float dGlass = sdSphere(p - vec3(0.0, -0.05, 0.43), 0.20);
+    h = opUnion(h, Hit(dGlass, COL_DARK, 3.0));
+    return h;
+  }
+
+  Hit mapScene3(vec3 p) {
+    float pop1 = u_p0.x, pop2 = u_p0.y, pop3 = u_p0.z;
+    float spin1 = u_p1.x, spin2 = u_p1.y, spin3 = u_p1.z;
+
+    // Icon 1: Home (left — comfortable margin from frame edge)
+    vec3 q1 = p - vec3(-1.92, 0.10 + pop1 * 0.20 + sin(u_st * 2.0) * 0.05, pop1 * 0.38);
+    q1.xz *= rot2(-0.20 + spin1);
+    Hit h1 = mapIconHome(q1);
+
+    // Icon 2: Weather (center)
+    vec3 q2 = p - vec3(0.0, 0.12 + pop2 * 0.20 + sin(u_st * 2.0 + 1.4) * 0.05, pop2 * 0.38);
+    q2.xz *= rot2(spin2);
+    Hit h2 = mapIconWeather(q2);
+
+    // Icon 3: Camera (right)
+    vec3 q3 = p - vec3(1.92, 0.10 + pop3 * 0.20 + sin(u_st * 2.0 + 2.8) * 0.05, pop3 * 0.38);
+    q3.xz *= rot2(0.20 + spin3);
+    Hit h3 = mapIconCamera(q3);
+
+    return opUnion(opUnion(h1, h2), h3);
+  }
+
+  // --- Scene 4: Material Light Lab (Fluted Inflatable Ceramic Ring + Pearl) ---
+  Hit mapScene4(vec3 p) {
+    vec3 q = p - vec3(0.45, 0.05, 0.0);
+    q.yz *= rot2(0.55 + 0.10 * sin(u_st * 1.1));
+    q.xz *= rot2(u_st * 0.28);
+
+    // Fluted inflatable pleated torus (14 soft ceramic lobes)
+    float ang = atan(q.z, q.x);
+    float flute = sin(14.0 * ang) * 0.042;
+    float dRing = (sdTorus(q, vec2(0.92, 0.38)) - flute) * 0.85;
+    Hit h = Hit(dRing, COL_CORAL, 1.0);
+
+    // Nestled floating matte sage pearl inside the ring
+    vec3 qp = q - vec3(0.0, 0.08 * sin(u_st * 2.2), 0.0);
+    Hit pearl = Hit(sdSphere(qp, 0.44), COL_BISQUE, 1.0);
+    h = opUnion(h, pearl);
+
+    // Delicate brass collar ring around pearl equator
+    float dBrass = sdTorus(qp, vec2(0.45, 0.032));
+    h = opUnion(h, Hit(dBrass, COL_BRASS, 2.0));
+    return h;
+  }
+
+  // --- Scene 5: Tactile UI Dock (Interactive Cushion Buttons & Pill Toggle) ---
+  Hit mapScene5(vec3 p) {
+    float press1 = u_p0.x;   // 0..1 key #1 press depth
+    float toggle = u_p0.y;   // 0..1 switch slide
+    float badge  = u_p0.z;   // 0..1 badge inflate scale
+
+    vec3 q = p - vec3(0.0, -0.05, 0.0);
+    q.yz *= rot2(-0.42);
+    q.xz *= rot2(-0.14 + 0.06 * sin(u_st * 1.0));
+
+    // Elevated bisque ceramic tray dock
+    float dTray = sdRoundBox(q - vec3(0.0, -0.22, 0.0), vec3(2.28, 0.14, 0.72), 0.24);
+    Hit h = Hit(dTray, COL_BISQUE, 1.0);
+
+    // Key 1 (Cobalt) — crisp channel gaps between keys, physically depresses on press!
+    vec3 k1 = q - vec3(-1.48, 0.14 - press1 * 0.14, 0.0);
+    float dK1 = sdPillow(k1, vec3(0.27 + press1 * 0.03, 0.13 - press1 * 0.035, 0.28 + press1 * 0.03), 0.13, 0.08);
+    h = opUnion(h, Hit(dK1, COL_COBALT, 1.0));
+
+    // Key 2 (Ochre)
+    vec3 k2 = q - vec3(-0.50, 0.14, 0.0);
+    float dK2 = sdPillow(k2, vec3(0.27, 0.13, 0.28), 0.13, 0.08);
+    h = opUnion(h, Hit(dK2, COL_OCHRE, 1.0));
+
+    // Key 3 (Sage)
+    vec3 k3 = q - vec3(0.48, 0.14, 0.0);
+    float dK3 = sdPillow(k3, vec3(0.27, 0.13, 0.28), 0.13, 0.08);
+    h = opUnion(h, Hit(dK3, COL_SAGE, 1.0));
+
+    // Toggle Switch Track (right side: color transitions smoothly Sage -> Coral!)
+    vec3 tkCol = mix(COL_SAGE, COL_CORAL, toggle);
+    float dTrack = sdCapsule(q - vec3(1.52, 0.11, 0.0), vec3(-0.28, 0.0, 0.0), vec3(0.28, 0.0, 0.0), 0.24);
+    h = opUnion(h, Hit(dTrack, tkCol, 1.0));
+
+    // Sliding plump bisque toggle knob
+    float knobX = mix(-0.26, 0.26, toggle);
+    float dKnob = sdSphere(q - vec3(1.52 + knobX, 0.22, 0.0), 0.24);
+    h = opUnion(h, Hit(dKnob, COL_BISQUE, 1.0));
+
+    // Inflated coral notification bubble floating above toggle once switched on
+    if (badge > 0.01) {
+      vec3 bp = q - vec3(1.62, 0.92 + sin(u_st * 3.5) * 0.05, -0.18);
+      float br = 0.30 * badge;
+      Hit bHit = Hit(sdSphere(bp, br), COL_CORAL, 1.0);
+      h = opUnion(h, bHit);
+    }
+    return h;
+  }
+
+  // --- Scene 6: The Ceramic Gallery Wall (3x3 Sculptural Grid) ---
+  Hit mapScene6(vec3 p) {
+    // 3x3 grid centered at (0, 0.05, 0)
+    float spacingX = 1.48;
+    float spacingY = 1.18;
+    Hit res = Hit(1e5, COL_BISQUE, 1.0);
+
+    for (int gy = -1; gy <= 1; gy++) {
+      for (int gx = -1; gx <= 1; gx++) {
+        int idx = (gy + 1) * 3 + (gx + 1);
+        float delay = float(gx + 1 + (1 - gy)) * 0.14;
+        float w = clamp((u_st - delay) * 2.2, 0.0, 1.0);
+        // Elastic spring pop-in
+        float sc = (w < 1.0) ? (1.0 - exp(-w * 6.0) * cos(w * 11.0)) : 1.0;
+        sc = max(0.001, sc);
+
+        float bob = sin(u_st * 2.2 + float(idx) * 0.85) * 0.06;
+        vec3 cellP = p - vec3(float(gx) * spacingX, float(gy) * spacingY + 0.24 + bob, 0.0);
+        cellP.xz *= rot2(0.32 * sin(u_st * 1.15 + float(idx)));
+        cellP.yz *= rot2(0.24 * cos(u_st * 0.95 + float(idx)));
+        cellP /= sc;
+
+        float d = 1e5;
+        vec3 col = COL_BISQUE;
+        float mat = 1.0;
+
+        if (idx == 0) {
+          d = sdPillow(cellP, vec3(0.26, 0.26, 0.18), 0.16, 0.08);
+          col = COL_CORAL;
+        } else if (idx == 1) {
+          vec3 tp = cellP; tp.yz *= rot2(1.2);
+          d = sdTorus(tp, vec2(0.30, 0.15));
+          col = COL_OCHRE;
+        } else if (idx == 2) {
+          d = sdCapsule(cellP, vec3(-0.20, -0.18, 0.0), vec3(0.20, 0.18, 0.0), 0.21);
+          col = COL_COBALT;
+        } else if (idx == 3) {
+          // Inflated plus sign
+          float a = sdRoundBox(cellP, vec3(0.34, 0.11, 0.13), 0.11);
+          float b = sdRoundBox(cellP, vec3(0.11, 0.34, 0.13), 0.11);
+          float h2 = clamp(0.5 + 0.5 * (b - a) / 0.12, 0.0, 1.0);
+          d = mix(b, a, h2) - 0.12 * h2 * (1.0 - h2);
+          col = COL_SAGE;
+        } else if (idx == 4) {
+          // Center hero twin fused pearls
+          float s1 = sdSphere(cellP - vec3(-0.18, 0.06, 0.0), 0.28);
+          float s2 = sdSphere(cellP - vec3( 0.20, -0.06, 0.0), 0.24);
+          float h2 = clamp(0.5 + 0.5 * (s2 - s1) / 0.18, 0.0, 1.0);
+          d = mix(s2, s1, h2) - 0.18 * h2 * (1.0 - h2);
+          col = mix(COL_CORAL, COL_BISQUE, h2);
+        } else if (idx == 5) {
+          // Fluted ceramic puck
+          float ang = atan(cellP.z, cellP.x);
+          d = (sdCylinder(cellP, 0.34, 0.18, 0.10) - sin(10.0 * ang) * 0.025) * 0.9;
+          col = COL_BISQUE;
+        } else if (idx == 6) {
+          // Ceramic arch
+          vec3 ap = cellP; ap.yz *= rot2(1.5708);
+          float ring = sdTorus(ap, vec2(0.28, 0.13));
+          d = max(ring, -(cellP.y + 0.12));
+          col = COL_COBALT;
+        } else if (idx == 7) {
+          // Stacked pebbles
+          float b1 = sdSphere((cellP - vec3(0.0, -0.18, 0.0)) * vec3(0.85, 1.25, 0.85), 0.24) * 0.8;
+          float b2 = sdSphere((cellP - vec3(0.0,  0.16, 0.0)) * vec3(0.95, 1.15, 0.95), 0.19) * 0.85;
+          d = min(b1, b2);
+          col = COL_CORAL;
+        } else {
+          // Satin brass ring + ochre pearl
+          float s1 = sdSphere(cellP, 0.24);
+          vec3 tp = cellP; tp.xy *= rot2(0.7);
+          float t1 = sdTorus(tp, vec2(0.36, 0.055));
+          if (t1 < s1) { d = t1; col = COL_BRASS; mat = 2.0; }
+          else { d = s1; col = COL_OCHRE; mat = 1.0; }
+        }
+
+        d *= sc;
+        res = opUnion(res, Hit(d, col, mat));
+      }
+    }
+    return res;
+  }
+
+  // --- Scene 7: Calm Studio Finale (Balanced 3-Pebble Mochi Emblem, Left Hero) ---
+  Hit mapScene7(vec3 p) {
+    float settle = u_p0.x;
+    float breathe = sin(u_st * 1.8) * 0.035;
+
+    // Centered slightly left so right side stays pure studio chalk for crisp brand lockup
+    vec3 q = p - vec3(-1.35, -0.18, 0.0);
+    q.xz *= rot2(0.18 * sin(u_st * 0.65));
+
+    // Base large coral ceramic pebble (slightly flattened cushion sphere)
+    vec3 p1 = q - vec3(0.0, -0.30 + breathe * 0.4, 0.0);
+    float d1 = sdSphere(p1 * vec3(0.84, 1.16, 0.86), 0.72) * 0.84;
+
+    // Middle sage pebble resting gently on top-right
+    vec3 p2 = q - vec3(0.24, 0.42 + (1.0 - settle) * 0.55 + breathe * 0.8, 0.12);
+    float d2 = sdSphere(p2 * vec3(0.90, 1.12, 0.92), 0.46) * 0.88;
+
+    // Top butter-ochre pearl gently perched left-top
+    vec3 p3 = q - vec3(-0.34, 0.58 + (1.0 - settle) * 0.85 + breathe * 1.1, 0.22);
+    float d3 = sdSphere(p3, 0.30);
+
+    // Subtle bisque accent sphere resting beside base
+    vec3 p4 = q - vec3(0.92, -0.58, 0.34);
+    float d4 = sdSphere(p4, 0.26);
+
+    Hit h = opSmoothUnion(Hit(d1, COL_CORAL, 1.0), Hit(d2, COL_SAGE, 1.0), 0.11);
+    h = opSmoothUnion(h, Hit(d3, COL_OCHRE, 1.0), 0.09);
+    h = opUnion(h, Hit(d4, COL_BISQUE, 1.0));
+    return h;
+  }
+
+  // --- Master Scene Map ---
+  Hit mapObjects(vec3 p) {
+    if (u_scene == 0) return mapScene0(p);
+    if (u_scene == 1) return mapScene1(p);
+    if (u_scene == 2) return mapScene2(p);
+    if (u_scene == 3) return mapScene3(p);
+    if (u_scene == 4) return mapScene4(p);
+    if (u_scene == 5) return mapScene5(p);
+    if (u_scene == 6) return mapScene6(p);
+    return mapScene7(p);
+  }
+
+  float floorHeight() {
+    if (u_scene == 6) return -2.15;
+    if (u_scene == 3) return -1.15;
+    return -1.10;
+  }
+
+  Hit mapWorld(vec3 p) {
+    Hit obj = mapObjects(p);
+    float dFloor = p.y - floorHeight();
+    Hit fl = Hit(dFloor, COL_FLOOR, 0.0);
+    return opUnion(obj, fl);
+  }
+
+  vec3 calcNormal(vec3 p) {
+    const float e = 0.0014;
+    const vec2 k = vec2(1.0, -1.0);
+    return normalize(
+      k.xyy * mapWorld(p + k.xyy * e).d +
+      k.yyx * mapWorld(p + k.yyx * e).d +
+      k.yxy * mapWorld(p + k.yxy * e).d +
+      k.xxx * mapWorld(p + k.xxx * e).d
+    );
+  }
+
+  // Soft studio box shadow (penumbra k=4.5 -> dreamy diffused shadows!)
+  float calcSoftShadow(vec3 ro, vec3 rd, float mint, float maxt, float k) {
+    float res = 1.0;
+    float t = mint;
+    for (int i = 0; i < 28; i++) {
+      float h = mapObjects(ro + rd * t).d;
+      res = min(res, k * h / t);
+      t += clamp(h, 0.03, 0.35);
+      if (res < 0.004 || t > maxt) break;
+    }
+    return clamp(res, 0.0, 1.0);
+  }
+
+  // Physical multi-tap Ambient Occlusion
+  float calcAO(vec3 pos, vec3 nor) {
+    float occ = 0.0;
+    float sca = 1.0;
+    for (int i = 0; i < 5; i++) {
+      float h = 0.03 + 0.14 * float(i);
+      float d = mapWorld(pos + h * nor).d;
+      occ += (h - d) * sca;
+      sca *= 0.72;
+    }
+    return clamp(1.0 - 1.9 * occ, 0.0, 1.0);
+  }
+
+  // ACES Filmic Tone Mapping
+  vec3 acesFilm(vec3 x) {
+    const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
+  vec3 studioBackdrop(vec3 rd) {
+    // Airy warm chalk-white studio cyclorama sweep (calibrated bright after ACES!)
+    float g = smoothstep(-0.22, 0.58, rd.y);
+    vec3 lo = vec3(1.24, 1.21, 1.16);
+    vec3 hi = vec3(1.48, 1.46, 1.41);
+    return mix(lo, hi, g);
+  }
+
+  vec3 shadeSample(vec2 fragCoord) {
+    vec2 uv = (fragCoord - 0.5 * u_res) / u_res.y;
+
+    // Camera basis
+    vec3 ww = normalize(u_camTarget - u_camPos);
+    vec3 uu = normalize(cross(ww, vec3(0.0, 1.0, 0.0)));
+    vec3 vv = cross(uu, ww);
+    vec3 rd = normalize(uv.x * uu + uv.y * vv + u_fov * ww);
+
+    vec3 bg = studioBackdrop(rd);
+    float t = 0.0;
+    float tmax = 18.0;
+    Hit h = Hit(tmax, bg, -1.0);
+    bool hit = false;
+
+    for (int i = 0; i < 84; i++) {
+      vec3 p = u_camPos + rd * t;
+      h = mapWorld(p);
+      if (h.d < 0.0012) {
+        hit = true;
+        break;
+      }
+      t += h.d * 0.95;
+      if (t > tmax) break;
+    }
+
+    if (!hit) return bg;
+
+    vec3 pos = u_camPos + rd * t;
+    vec3 nor = calcNormal(pos);
+    vec3 V = -rd;
+    vec3 L = normalize(u_lightDir);
+    vec3 Lfill = normalize(vec3(0.75, 0.45, 0.40));
+    vec3 Lrim  = normalize(vec3(0.15, 0.65, -0.85));
+
+    // Microscopic bisque-porcelain / matte-clay grain bump on clay surfaces
+    if (h.mat > 0.5 && h.mat < 1.5) {
+      float g1 = noise3(pos * 48.0) - 0.5;
+      float g2 = noise3(pos * 48.0 + vec3(7.3, 1.9, 4.1)) - 0.5;
+      float g3 = noise3(pos * 48.0 + vec3(2.1, 8.4, 5.7)) - 0.5;
+      nor = normalize(nor + vec3(g1, g2, g3) * 0.022);
+    }
+
+    float sh = calcSoftShadow(pos + nor * 0.015, L, 0.03, 9.0, 4.2);
+    float ao = calcAO(pos, nor);
+
+    vec3 col;
+    if (h.mat < 0.5) {
+      // --- Studio Cyclorama Floor (Seamless fade into bright chalk backdrop, zero seam!) ---
+      float ndl = max(0.0, dot(nor, L));
+      vec3 shadowTint = mix(vec3(0.84, 0.805, 0.765), vec3(1.0), sh);
+      vec3 lit = COL_FLOOR * (0.76 + 0.34 * ndl) * shadowTint * mix(0.72, 1.0, ao);
+
+      // Seamless studio sweep distance fade so horizon line NEVER appears
+      float fog = smoothstep(4.2, 12.0, length(pos.xz));
+      col = mix(lit, bg, fog);
+    } else if (h.mat < 1.5) {
+      // --- Matte Ceramic Clay / Soft-Touch Silicone BRDF ---
+      // 1. Wrapped soft-box diffuse
+      float wrapDiff = clamp((dot(nor, L) + 0.38) / 1.38, 0.0, 1.0);
+      float keyLight = wrapDiff * mix(0.42, 1.0, sh);
+
+      // 2. Cool skylight right fill + warm floor bounce from underneath
+      float fillDiff = clamp((dot(nor, Lfill) + 0.30) / 1.30, 0.0, 1.0);
+      float groundBounce = clamp(0.5 - 0.5 * nor.y, 0.0, 1.0);
+
+      // 3. Soft subsurface scattering (SSS) warm backlit translucency
+      float fresnel = pow(clamp(1.0 - max(dot(nor, V), 0.0), 0.0, 1.0), 2.3);
+      float backScatter = pow(clamp(dot(V, -L) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+      vec3 sssCol = mix(h.col, vec3(1.0, 0.94, 0.86), 0.35);
+
+      // 4. Broad high-roughness satin sheen (zero harsh plastic glare!)
+      vec3 Hkey = normalize(L + V);
+      float spec = pow(max(dot(nor, Hkey), 0.0), 11.0) * 0.13 * mix(0.35, 1.0, sh);
+
+      // 5. Delicate studio rim separation
+      float rim = pow(clamp(1.0 - max(dot(nor, V), 0.0), 0.0, 1.0), 3.0) * max(0.0, dot(nor, Lrim) * 0.5 + 0.5);
+
+      vec3 lighting =
+        vec3(1.02, 0.985, 0.935) * keyLight * 0.88 +
+        vec3(0.84, 0.90, 0.98) * fillDiff * 0.34 +
+        vec3(0.95, 0.91, 0.84) * groundBounce * 0.24 +
+        vec3(0.98, 0.96, 0.93) * 0.20;
+
+      col = h.col * lighting * mix(0.55, 1.0, ao);
+      col += sssCol * (fresnel * 0.20 + backScatter * 0.08) * mix(0.6, 1.0, ao);
+      col += vec3(1.0, 0.98, 0.95) * (spec + rim * 0.16);
+    } else if (h.mat < 2.5) {
+      // --- Brushed Champagne Brass Accent ---
+      vec3 Hkey = normalize(L + V);
+      float ndl = max(0.0, dot(nor, L)) * mix(0.45, 1.0, sh);
+      float spec = pow(max(dot(nor, Hkey), 0.0), 38.0) * 0.65;
+      float fres = pow(1.0 - max(dot(nor, V), 0.0), 3.0);
+      col = h.col * (0.45 + 0.72 * ndl) * mix(0.65, 1.0, ao) + vec3(1.0, 0.95, 0.84) * (spec + fres * 0.25);
+    } else {
+      // --- Glossy Obsidian Camera Lens Glass ---
+      vec3 Hkey = normalize(L + V);
+      vec3 R = reflect(-V, nor);
+      float spec = pow(max(dot(nor, Hkey), 0.0), 96.0) * 0.95;
+      float fres = pow(1.0 - max(dot(nor, V), 0.0), 4.0);
+      vec3 envCol = studioBackdrop(R);
+      col = mix(h.col * 0.65, envCol * 0.95, 0.18 + 0.62 * fres) + vec3(1.0) * spec;
+    }
+
+    return col;
+  }
+
+  void main() {
+    // 2-tap rotated-grid supersampling for razor-clean antialiased silhouettes
+    vec2 fc = gl_FragCoord.xy;
+    vec3 c0 = shadeSample(fc + vec2(-0.25,  0.25));
+    vec3 c1 = shadeSample(fc + vec2( 0.25, -0.25));
+    vec3 col = 0.5 * (c0 + c1);
+
+    // Gentle exposure + ACES filmic roll-off (airy luminous studio chalk + velvety matte clay)
+    col = acesFilm(col * 1.16);
+    col = pow(col, vec3(0.92));
+
+    // Subtle analog micro-dither to prevent 8-bit banding on cyclorama sweep
+    float dith = (fract(sin(dot(fc, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    fragColor = vec4(clamp(col + dith, 0.0, 1.0), 1.0);
+  }`;
+
+  function compile(type, src) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(s));
+    }
+    return s;
+  }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(prog));
+  }
+  gl.useProgram(prog);
+
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 1,-1, -1,1, 1,1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, 'a_pos');
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  const U = {};
+  ['u_res','u_time','u_scene','u_st','u_beat','u_p0','u_p1','u_lightDir','u_camPos','u_camTarget','u_fov']
+    .forEach(k => U[k] = gl.getUniformLocation(prog, k));
+
+  // --- Easing & Spring Physics Helpers ---
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smoothstep = (a, b, x) => {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const easeOutCubic = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+  const easeOutBack = (x, s = 1.65) => {
+    const t = clamp(x, 0, 1) - 1;
+    return 1 + (s + 1) * t * t * t + s * t * t;
+  };
+  // Damped spring response for pneumatic inflation & elastic drops
+  function spring(t, freq = 10.5, damp = 5.2) {
+    if (t <= 0) return 0;
+    return 1.0 - Math.exp(-damp * t) * Math.cos(freq * t);
+  }
+
+  // Computes drop height y(t) and volume-preserving squash sy(t) for a falling rubbery object
+  function dropPhysics(st, dropStart) {
+    const dt = st - dropStart;
+    if (dt < 0) return { y: 3.4, sy: 1.08 };
+    // Fall phase (0 -> 0.28s)
+    const fallT = 0.28;
+    if (dt < fallT) {
+      const u = dt / fallT;
+      return { y: 3.4 * (1 - u * u), sy: 1.0 + 0.14 * u };
+    }
+    // Rebound + damped squish wobble
+    const rt = dt - fallT;
+    const bounce1 = Math.max(0, Math.sin(rt * 11.0)) * Math.exp(-rt * 4.4) * 0.62;
+    const squish = -Math.cos(rt * 14.0) * Math.exp(-rt * 5.2) * 0.30;
+    const sy = clamp(1.0 + squish, 0.66, 1.24);
+    return { y: bounce1, sy };
+  }
+
+  // --- Rounded Rect Safe Path ---
+  function roundRectPath(c, x, y, w, h, r) {
+    const rr = Math.min(r, w * 0.5, h * 0.5);
+    c.beginPath();
+    c.moveTo(x + rr, y);
+    c.arcTo(x + w, y, x + w, y + h, rr);
+    c.arcTo(x + w, y + h, x, y + h, rr);
+    c.arcTo(x, y + h, x, y, rr);
+    c.arcTo(x, y, x + w, y, rr);
+    c.closePath();
+  }
+
+  // Draw crisp minimal studio cursor (pure vector, zero emoji)
+  function drawCursor(c, x, y, scale = 1.0, pressed = false) {
+    c.save();
+    c.translate(x, y);
+    const s = scale * (pressed ? 0.88 : 1.0);
+    c.scale(s, s);
+    c.shadowColor = 'rgba(29, 27, 26, 0.22)';
+    c.shadowBlur = 18;
+    c.shadowOffsetY = 8;
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(0, 34);
+    c.lineTo(9.5, 25.5);
+    c.lineTo(16.5, 39.5);
+    c.lineTo(22.5, 36.5);
+    c.lineTo(15.5, 22.5);
+    c.lineTo(27.5, 22.0);
+    c.closePath();
+    c.fillStyle = '#1D1B1A';
+    c.fill();
+    c.lineWidth = 2.6;
+    c.strokeStyle = '#FFFFFF';
+    c.lineJoin = 'round';
+    c.stroke();
+    c.restore();
+  }
+
+  // --- Editorial 2D HUD Overlay (Restrained Boutique Studio Typography) ---
+  function drawOverlay(t, scene, st) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    // Subtle scene cross-fade envelope (ultra-crisp 0.14s in/out)
+    const fadeIn = smoothstep(0.0, 0.22, st);
+    const fadeOut = (scene === 7) ? 1.0 : (1.0 - smoothstep(3.78, 4.00, st));
+    const alpha = fadeIn * fadeOut;
+
+    // Gentle top-left studio watermark (Scenes 0..6)
+    if (scene < 7) {
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      // 3-dot Mochi geometric mark
+      const mx = 88, my = 72;
+      ctx.fillStyle = '#E86F52'; ctx.beginPath(); ctx.arc(mx, my, 7.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#7CA58B'; ctx.beginPath(); ctx.arc(mx + 14, my - 5, 5.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#EBB852'; ctx.beginPath(); ctx.arc(mx + 12, my + 8, 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('mochi', mx + 30, my + 1);
+
+      // Top-right subtle chapter index pill
+      const tags = [
+        '01 · INFLATION', '02 · SOFT PHYSICS', '03 · METABALL CLAY', '04 · 3D ICON SYSTEM',
+        '05 · SOFT-BOX LAB', '06 · TACTILE CONTROLS', '07 · SCULPTURAL GRID'
+      ];
+      const tag = tags[scene];
+      ctx.font = '500 15px -apple-system, BlinkMacSystemFont, "SF Pro Display", monospace';
+      const tw = ctx.measureText(tag).width;
+      const px = W - 88 - (tw + 32);
+      roundRectPath(ctx, px, 54, tw + 32, 34, 17);
+      ctx.fillStyle = 'rgba(255, 253, 249, 0.72)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(29, 27, 26, 0.09)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#57524C';
+      ctx.fillText(tag, px + 16, 72);
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const slideY = (1.0 - easeOutCubic(clamp(st / 0.55, 0, 1))) * 22;
+
+    if (scene === 0) {
+      // Bottom-left crisp hero statement
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 66px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Flat UI, inflated.', 88, 922 + slideY);
+      ctx.fillStyle = '#736D65';
+      ctx.font = '400 26px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Real-time matte ceramic soft bodies in a single shader.', 90, 968 + slideY);
+    } else if (scene === 1) {
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 58px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Volume-preserving squash.', 88, 926 + slideY);
+      ctx.fillStyle = '#736D65';
+      ctx.font = '400 25px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Elastic drop rebounds with soft studio contact shadows.', 90, 968 + slideY);
+    } else if (scene === 2) {
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 58px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Organic clay union.', 88, 926 + slideY);
+      ctx.fillStyle = '#736D65';
+      ctx.font = '400 25px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Smooth polynomial metaball blending across four ceramic glazes.', 90, 968 + slideY);
+    } else if (scene === 3) {
+      // Centered clean studio caption + 3 aligned icon pills directly underneath the 3 icons
+      const labels = ['Spaces', 'Weather', 'Capture'];
+      const xs = [432, 960, 1488];
+      const pops = [
+        smoothstep(0.15, 0.55, st),
+        smoothstep(1.15, 1.55, st),
+        smoothstep(2.15, 2.55, st)
+      ];
+      for (let i = 0; i < 3; i++) {
+        const a = pops[i] * alpha;
+        if (a <= 0.01) continue;
+        ctx.save();
+        ctx.globalAlpha = a;
+        const txt = labels[i];
+        ctx.font = '600 22px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+        const tw = ctx.measureText(txt).width;
+        const bw = tw + 44, bh = 44;
+        const bx = xs[i] - bw * 0.5, by = 824 + (1 - pops[i]) * 14;
+        roundRectPath(ctx, bx, by, bw, bh, 22);
+        ctx.fillStyle = 'rgba(255, 253, 249, 0.86)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(29, 27, 26, 0.10)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = '#1D1B1A';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(txt, xs[i], by + bh * 0.5 + 1);
+        ctx.restore();
+      }
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#736D65';
+      ctx.font = '400 25px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Tactile 3D object icons — sculpted with zero polygon meshes.', W * 0.5, 956 + slideY * 0.5);
+    } else if (scene === 4) {
+      // Left-aligned translucent studio lighting readout card (clear of right-shifted sculpture)
+      const lightAngleDeg = Math.round(lerp(-65, 68, smoothstep(0.15, 3.65, st)));
+      const cx = 88, cy = 330, cw = 408, ch = 360;
+      ctx.save();
+      ctx.shadowColor = 'rgba(29, 27, 26, 0.08)';
+      ctx.shadowBlur = 32;
+      ctx.shadowOffsetY = 14;
+      roundRectPath(ctx, cx, cy, cw, ch, 28);
+      ctx.fillStyle = 'rgba(255, 253, 249, 0.82)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(29, 27, 26, 0.08)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#E86F52';
+      ctx.font = '600 15px -apple-system, BlinkMacSystemFont, "SF Pro Display", monospace';
+      ctx.fillText('STUDIO SOFT-BOX', cx + 32, cy + 48);
+
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 34px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Matte Bisque Clay', cx + 32, cy + 96);
+
+      const rows = [
+        ['Roughness', '0.82', 0.82],
+        ['Subsurface Wrap', '0.45', 0.45],
+        ['Key Light Azimuth', `${lightAngleDeg >= 0 ? '+' : ''}${lightAngleDeg}°`, (lightAngleDeg + 65) / 133]
+      ];
+      rows.forEach(([label, val, frac], idx) => {
+        const ry = cy + 154 + idx * 64;
+        ctx.fillStyle = '#6E6860';
+        ctx.font = '500 18px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+        ctx.fillText(label, cx + 32, ry);
+        ctx.fillStyle = '#1D1B1A';
+        ctx.textAlign = 'right';
+        ctx.font = '600 18px -apple-system, BlinkMacSystemFont, "SF Pro Display", monospace';
+        ctx.fillText(val, cx + cw - 32, ry);
+        ctx.textAlign = 'left';
+
+        // Clean pill meter bar
+        roundRectPath(ctx, cx + 32, ry + 14, cw - 64, 8, 4);
+        ctx.fillStyle = 'rgba(29, 27, 26, 0.08)';
+        ctx.fill();
+        roundRectPath(ctx, cx + 32, ry + 14, Math.max(12, (cw - 64) * clamp(frac, 0, 1)), 8, 4);
+        ctx.fillStyle = idx === 2 ? '#E86F52' : '#7CA58B';
+        ctx.fill();
+      });
+    } else if (scene === 5) {
+      // Tactile UI Dock caption + smooth vector cursor guiding click & toggle
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 56px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Every tap feels physical.', 88, 926 + slideY);
+      ctx.fillStyle = '#736D65';
+      ctx.font = '400 25px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Cushion depression, magnetic toggle rebound, and air-filled badges.', 90, 968 + slideY);
+
+      // Cursor trajectory synced to exact press (st=0.85) & toggle (st=2.15)
+      let cx, cy, pressed = false;
+      if (st < 0.78) {
+        const u = smoothstep(0.10, 0.78, st);
+        cx = lerp(380, 565, u);
+        cy = lerp(740, 530, u);
+      } else if (st < 1.25) {
+        cx = 565; cy = 530;
+        pressed = (st >= 0.82 && st <= 1.06);
+      } else if (st < 2.08) {
+        const u = smoothstep(1.25, 2.08, st);
+        cx = lerp(565, 1345, u);
+        cy = lerp(530, 495, u) - Math.sin(u * Math.PI) * 55;
+      } else if (st < 2.65) {
+        const u = smoothstep(2.12, 2.42, st);
+        cx = lerp(1345, 1445, u);
+        cy = 495;
+        pressed = (st >= 2.10 && st <= 2.40);
+      } else {
+        const u = smoothstep(2.65, 3.45, st);
+        cx = lerp(1445, 1620, u);
+        cy = lerp(495, 640, u);
+      }
+      drawCursor(ctx, cx, cy, 1.15, pressed);
+    } else if (scene === 6) {
+      // Minimal bottom centered headline under 3x3 sculptural gallery
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '600 50px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('One shader. Infinite tactile forms.', W * 0.5, 976 + slideY * 0.6);
+    } else if (scene === 7) {
+      // Calm Studio Finale lockup on clean right negative space (3-pebble sculpture sits left!)
+      const e1 = smoothstep(0.25, 0.95, st);
+      const e2 = smoothstep(0.60, 1.30, st);
+      const e3 = smoothstep(1.05, 1.75, st);
+      const lx = 960;
+
+      ctx.save();
+      ctx.globalAlpha = e1;
+      ctx.fillStyle = '#1D1B1A';
+      ctx.font = '700 124px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('mochi', lx, 470 + (1 - e1) * 24);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = e2;
+      ctx.fillStyle = '#4B4742';
+      ctx.font = '400 36px -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif';
+      ctx.fillText('Tactile 3D for everyday interfaces.', lx + 4, 540 + (1 - e2) * 18);
+      ctx.restore();
+
+      ctx.save();
+      ctx.globalAlpha = e3;
+      const badgeTxt = 'codefilm-studio  ·  Pack 33  ·  Pure WebGL2';
+      ctx.font = '500 18px -apple-system, BlinkMacSystemFont, "SF Pro Display", monospace';
+      const bw = ctx.measureText(badgeTxt).width + 44;
+      roundRectPath(ctx, lx + 4, 588 + (1 - e3) * 14, bw, 42, 21);
+      ctx.fillStyle = 'rgba(255, 253, 249, 0.85)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(29, 27, 26, 0.11)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#6E6860';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeTxt, lx + 26, 609 + (1 - e3) * 14);
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  // --- Deterministic Frame Render Contract ---
+  function renderFrame(frame) {
+    const f = clamp(Math.floor(frame), 0, TOTAL_FRAMES - 1);
+    const t = f / FPS;
+    const scene = Math.min(7, Math.floor(t / 4.0));
+    const st = t - scene * 4.0;
+    const beatPhase = (t * 2.0) % 1.0; // 120 BPM = 2 beats/sec
+    const beatPulse = Math.exp(-beatPhase * 6.5);
+
+    // Defaults: Warm overhead-left studio soft-box key
+    let lightDir = [-0.52, 0.90, 0.62];
+    let camPos = [0.0, 0.72, 4.9];
+    let camTarget = [0.0, -0.05, 0.0];
+    let fov = 1.65;
+    let p0 = [0, 0, 0, 0];
+    let p1 = [0, 0, 0, 0];
+
+    if (scene === 0) {
+      // Shot 1: Flat -> Pneumatic Cushion Inflation (starts at st=0.55s)
+      const infl = (st < 0.55) ? 0.0 : spring(st - 0.55, 9.2, 4.4);
+      const tilt = lerp(0.55, 0.34, smoothstep(0.55, 2.2, st)) + Math.sin(st * 1.4) * 0.05;
+      p0 = [infl, tilt, st * 0.9 - 0.4, 0];
+      camPos = [0.0, lerp(1.30, 0.92, smoothstep(0.4, 2.8, st)), lerp(5.15, 4.75, smoothstep(0.0, 4.0, st))];
+      camTarget = [0.0, -0.04, 0.0];
+    } else if (scene === 1) {
+      // Shot 2: 3 Tactile Objects Drop & Squish at st = 0.0, 0.74, 1.50 (lands at 0.28, 1.02, 1.78!)
+      const o1 = dropPhysics(st, 0.0);
+      const o2 = dropPhysics(st, 0.74);
+      const o3 = dropPhysics(st, 1.50);
+      p0 = [o1.y, o1.sy, o2.y, o2.sy];
+      p1 = [o3.y, o3.sy, 0, 0];
+      camPos = [Math.sin(st * 0.35) * 0.35, 0.65, 5.15];
+      camTarget = [0.0, -0.24, 0.0];
+    } else if (scene === 2) {
+      // Shot 3: Biomorphic Metaball Fusion (lifted cleanly above bottom-left text!)
+      const mergeT = smoothstep(0.25, 2.85, st);
+      p0 = [mergeT, st, 0, 0];
+      camPos = [0.0, 0.48, lerp(5.35, 4.45, smoothstep(0.0, 4.0, st))];
+      camTarget = [0.0, 0.06, 0.0];
+    } else if (scene === 3) {
+      // Shot 4: Tactile Icon Trio (pops at st=0.25, 1.25, 2.25)
+      const pop1 = spring(st - 0.25, 10.0, 5.5);
+      const pop2 = spring(st - 1.25, 10.0, 5.5);
+      const pop3 = spring(st - 2.25, 10.0, 5.5);
+      const spin1 = Math.sin(clamp((st - 0.25) * 2.4, 0, Math.PI)) * 0.48;
+      const spin2 = Math.sin(clamp((st - 1.25) * 2.4, 0, Math.PI)) * 0.42;
+      const spin3 = Math.sin(clamp((st - 2.25) * 2.4, 0, Math.PI)) * -0.48;
+      p0 = [pop1, pop2, pop3, 0];
+      p1 = [spin1, spin2, spin3, 0];
+      camPos = [0.0, 0.55, 6.65];
+      camTarget = [0.0, -0.06, 0.0];
+    } else if (scene === 4) {
+      // Shot 5: Material Light Lab (135 deg overhead soft-box orbit!)
+      const az = lerp(-1.15, 1.20, smoothstep(0.15, 3.65, st));
+      lightDir = [Math.sin(az) * 0.85, 0.88, Math.cos(az) * 0.68];
+      camPos = [0.15, 0.72, lerp(4.15, 3.65, smoothstep(0.0, 4.0, st))];
+      camTarget = [0.10, 0.02, 0.0];
+    } else if (scene === 5) {
+      // Shot 6: Tactile UI Dock (Key press at st=0.85s, Toggle flip at st=2.15s, Badge puff at st=2.38s)
+      const press1 = Math.exp(-Math.pow((st - 0.94) / 0.14, 2));
+      const toggle = smoothstep(2.10, 2.45, st);
+      const badge  = (st < 2.38) ? 0.0 : spring(st - 2.38, 12.0, 5.2);
+      p0 = [press1, toggle, badge, 0];
+      camPos = [0.0, 1.35, 5.45];
+      camTarget = [0.0, -0.05, 0.0];
+    } else if (scene === 6) {
+      // Shot 7: 3x3 Sculptural Gallery Wall
+      camPos = [Math.sin(st * 0.4) * 0.35, 0.35, lerp(6.95, 6.35, smoothstep(0.0, 4.0, st))];
+      camTarget = [0.0, -0.05, 0.0];
+      fov = 1.55;
+    } else {
+      // Shot 8: Calm Studio Finale (Balanced 3-Pebble Mochi Emblem on left, crisp lockup on right)
+      const settle = spring(st - 0.15, 7.5, 4.2);
+      p0 = [settle, 0, 0, 0];
+      camPos = [0.15, 0.58, lerp(5.15, 4.75, smoothstep(0.0, 4.0, st))];
+      camTarget = [0.0, -0.08, 0.0];
+      lightDir = [-0.45, 0.92, 0.65];
+    }
+
+    gl.viewport(0, 0, W, H);
+    gl.uniform2f(U.u_res, W, H);
+    gl.uniform1f(U.u_time, t);
+    gl.uniform1i(U.u_scene, scene);
+    gl.uniform1f(U.u_st, st);
+    gl.uniform1f(U.u_beat, beatPulse);
+    gl.uniform4f(U.u_p0, p0[0], p0[1], p0[2], p0[3]);
+    gl.uniform4f(U.u_p1, p1[0], p1[1], p1[2], p1[3]);
+    gl.uniform3f(U.u_lightDir, lightDir[0], lightDir[1], lightDir[2]);
+    gl.uniform3f(U.u_camPos, camPos[0], camPos[1], camPos[2]);
+    gl.uniform3f(U.u_camTarget, camTarget[0], camTarget[1], camTarget[2]);
+    gl.uniform1f(U.u_fov, fov);
+
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    drawOverlay(t, scene, st);
+  }
+
+  window.__RENDER_FRAME = renderFrame;
+  window.renderFrame = renderFrame;
+  window.setFrame = renderFrame;
+
+  // Render hero initial frame when opened directly in browser
+  renderFrame(110);
+})();
+</script>
+</body>
+</html>

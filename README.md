@@ -8,7 +8,7 @@
 
 # codefilm-studio
 
-**1 Unified Agent Skill · 32 Pure-Code WebGL2 & Canvas Commercial Film Style Packs**
+**1 Unified Agent Skill · 33 Pure-Code WebGL2 & Canvas Commercial Film Style Packs**
 
 **English** | [中文](README_CN.md)
 
@@ -52,7 +52,7 @@ ln -s "$(pwd)" ~/.gemini/config/skills/codefilm-studio # Antigravity
 | `Mix 03-monochrome-3d-dof with 25-amber-quant-terminal.` | Combines 3D shallow bokeh with live Supercharts candlesticks |
 | `Turn my repo into a 09-repo-showcase-grid film + 6-panel grid.` | Pulls real repo assets into a 30s launch video + README grid |
 
-## Style Packs (32)
+## Style Packs (33)
 
 All previews below are real 1080p60 code renders.
 
@@ -80,13 +80,13 @@ All previews below are real 1080p60 code renders.
 </table>
 
 <details>
-<summary><b>All 32 Style Packs (5 categories)</b></summary>
+<summary><b>All 33 Style Packs (5 categories)</b></summary>
 
 - **SaaS & Dev (01–09)**: [`01-kinetic-rsvp-launch`](styles/01-kinetic-rsvp-launch/style.md) · [`02-macro-ui-shader`](styles/02-macro-ui-shader/style.md) · [`03-monochrome-3d-dof`](styles/03-monochrome-3d-dof/style.md) · [`04-3d-command-palette`](styles/04-3d-command-palette/style.md) · [`05-prism-edge-network`](styles/05-prism-edge-network/style.md) · [`06-codeflow-diff-ide`](styles/06-codeflow-diff-ide/style.md) · [`07-elastic-zoom-demo`](styles/07-elastic-zoom-demo/style.md) · [`08-editorial-teal-search`](styles/08-editorial-teal-search/style.md) · [`09-repo-showcase-grid`](styles/09-repo-showcase-grid/style.md)
 - **Brand & Editorial (10–17)**: [`10-parchment-serif-editorial`](styles/10-parchment-serif-editorial/style.md) · [`11-emotive-watercolor-point`](styles/11-emotive-watercolor-point/style.md) · [`12-monochrome-ink-blocks`](styles/12-monochrome-ink-blocks/style.md) · [`13-multiplayer-vector-canvas`](styles/13-multiplayer-vector-canvas/style.md) · [`14-swiss-bauhaus-poster`](styles/14-swiss-bauhaus-poster/style.md) · [`15-tactile-gouache-motion`](styles/15-tactile-gouache-motion/style.md) · [`16-editorial-data-explainer`](styles/16-editorial-data-explainer/style.md) · [`17-cinemascope-35mm-trailer`](styles/17-cinemascope-35mm-trailer/style.md)
 - **Hardware & Optics (18–22)**: [`18-liquid-glass-optics`](styles/18-liquid-glass-optics/style.md) · [`19-crank-1bit-handheld`](styles/19-crank-1bit-handheld/style.md) · [`20-glyph-dot-matrix`](styles/20-glyph-dot-matrix/style.md) · [`21-industrial-spec-manual`](styles/21-industrial-spec-manual/style.md) · [`22-optical-lens-monograph`](styles/22-optical-lens-monograph/style.md)
 - **Fintech & Telemetry (23–26)**: [`23-luminous-mesh-fintech`](styles/23-luminous-mesh-fintech/style.md) · [`24-splitflap-fintech-board`](styles/24-splitflap-fintech-board/style.md) · [`25-amber-quant-terminal`](styles/25-amber-quant-terminal/style.md) · [`26-tactical-contour-sandtable`](styles/26-tactical-contour-sandtable/style.md)
-- **Consumer & Sci-Fi (27–32)**: [`27-gamified-candy-3d`](styles/27-gamified-candy-3d/style.md) · [`28-dopamine-wrapped-data`](styles/28-dopamine-wrapped-data/style.md) · [`29-elastic-pastel-browser`](styles/29-elastic-pastel-browser/style.md) · [`30-cosmos-starfield-chronicle`](styles/30-cosmos-starfield-chronicle/style.md) · [`31-phosphor-crt-arcade`](styles/31-phosphor-crt-arcade/style.md) · [`32-high-contrast-mincho-teaser`](styles/32-high-contrast-mincho-teaser/style.md)
+- **Consumer & Sci-Fi (27–33)**: [`27-gamified-candy-3d`](styles/27-gamified-candy-3d/style.md) · [`28-dopamine-wrapped-data`](styles/28-dopamine-wrapped-data/style.md) · [`29-elastic-pastel-browser`](styles/29-elastic-pastel-browser/style.md) · [`30-cosmos-starfield-chronicle`](styles/30-cosmos-starfield-chronicle/style.md) · [`31-phosphor-crt-arcade`](styles/31-phosphor-crt-arcade/style.md) · [`32-high-contrast-mincho-teaser`](styles/32-high-contrast-mincho-teaser/style.md) · [`33-inflatable-ceramic-3d`](styles/33-inflatable-ceramic-3d/style.md)
 
 </details>
 

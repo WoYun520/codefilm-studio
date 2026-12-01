@@ -8,7 +8,7 @@
 
 # codefilm-studio
 
-**1 个总控 Agent Skill · 32 套纯代码 WebGL2 / Canvas 商业宣传片风格包**
+**1 个总控 Agent Skill · 33 套纯代码 WebGL2 / Canvas 商业宣传片风格包**
 
 [English](README.md) | **中文**
 
@@ -52,7 +52,7 @@ ln -s "$(pwd)" ~/.gemini/config/skills/codefilm-studio # Antigravity
 | `把 03-monochrome-3d-dof 和 25-amber-quant-terminal 混搭` | 自由组合 3D 浅景深散景与实时 K 线交易台 |
 | `把我的仓库用 09-repo-showcase-grid 做成宣传片 + 六宫格` | 抓取仓库真实素材，输出 30 秒宣传片与 README 动图 |
 
-## 风格库（32 套）
+## 风格库（33 套）
 
 下方全部截取自本地真实 1080p60 代码渲染成片。
 
@@ -80,13 +80,13 @@ ln -s "$(pwd)" ~/.gemini/config/skills/codefilm-studio # Antigravity
 </table>
 
 <details>
-<summary><b>查看全部 32 套风格包（5 大分类）</b></summary>
+<summary><b>查看全部 33 套风格包（5 大分类）</b></summary>
 
 - **SaaS 与开发者（01–09）**：[`01-kinetic-rsvp-launch`](styles/01-kinetic-rsvp-launch/style.md) · [`02-macro-ui-shader`](styles/02-macro-ui-shader/style.md) · [`03-monochrome-3d-dof`](styles/03-monochrome-3d-dof/style.md) · [`04-3d-command-palette`](styles/04-3d-command-palette/style.md) · [`05-prism-edge-network`](styles/05-prism-edge-network/style.md) · [`06-codeflow-diff-ide`](styles/06-codeflow-diff-ide/style.md) · [`07-elastic-zoom-demo`](styles/07-elastic-zoom-demo/style.md) · [`08-editorial-teal-search`](styles/08-editorial-teal-search/style.md) · [`09-repo-showcase-grid`](styles/09-repo-showcase-grid/style.md)
 - **品牌与编辑部（10–17）**：[`10-parchment-serif-editorial`](styles/10-parchment-serif-editorial/style.md) · [`11-emotive-watercolor-point`](styles/11-emotive-watercolor-point/style.md) · [`12-monochrome-ink-blocks`](styles/12-monochrome-ink-blocks/style.md) · [`13-multiplayer-vector-canvas`](styles/13-multiplayer-vector-canvas/style.md) · [`14-swiss-bauhaus-poster`](styles/14-swiss-bauhaus-poster/style.md) · [`15-tactile-gouache-motion`](styles/15-tactile-gouache-motion/style.md) · [`16-editorial-data-explainer`](styles/16-editorial-data-explainer/style.md) · [`17-cinemascope-35mm-trailer`](styles/17-cinemascope-35mm-trailer/style.md)
 - **硬件与光学（18–22）**：[`18-liquid-glass-optics`](styles/18-liquid-glass-optics/style.md) · [`19-crank-1bit-handheld`](styles/19-crank-1bit-handheld/style.md) · [`20-glyph-dot-matrix`](styles/20-glyph-dot-matrix/style.md) · [`21-industrial-spec-manual`](styles/21-industrial-spec-manual/style.md) · [`22-optical-lens-monograph`](styles/22-optical-lens-monograph/style.md)
 - **金融与态势（23–26）**：[`23-luminous-mesh-fintech`](styles/23-luminous-mesh-fintech/style.md) · [`24-splitflap-fintech-board`](styles/24-splitflap-fintech-board/style.md) · [`25-amber-quant-terminal`](styles/25-amber-quant-terminal/style.md) · [`26-tactical-contour-sandtable`](styles/26-tactical-contour-sandtable/style.md)
-- **消费与实验（27–32）**：[`27-gamified-candy-3d`](styles/27-gamified-candy-3d/style.md) · [`28-dopamine-wrapped-data`](styles/28-dopamine-wrapped-data/style.md) · [`29-elastic-pastel-browser`](styles/29-elastic-pastel-browser/style.md) · [`30-cosmos-starfield-chronicle`](styles/30-cosmos-starfield-chronicle/style.md) · [`31-phosphor-crt-arcade`](styles/31-phosphor-crt-arcade/style.md) · [`32-high-contrast-mincho-teaser`](styles/32-high-contrast-mincho-teaser/style.md)
+- **消费与实验（27–33）**：[`27-gamified-candy-3d`](styles/27-gamified-candy-3d/style.md) · [`28-dopamine-wrapped-data`](styles/28-dopamine-wrapped-data/style.md) · [`29-elastic-pastel-browser`](styles/29-elastic-pastel-browser/style.md) · [`30-cosmos-starfield-chronicle`](styles/30-cosmos-starfield-chronicle/style.md) · [`31-phosphor-crt-arcade`](styles/31-phosphor-crt-arcade/style.md) · [`32-high-contrast-mincho-teaser`](styles/32-high-contrast-mincho-teaser/style.md) · [`33-inflatable-ceramic-3d`](styles/33-inflatable-ceramic-3d/style.md)
 
 </details>
 

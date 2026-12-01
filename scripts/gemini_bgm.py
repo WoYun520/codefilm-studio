@@ -202,6 +202,10 @@ STYLE_PROFILES = {
         136, "Dm", 0.82, 0.58,
         "Intense dramatic orchestral-percussion teaser score, thunderous timpani and snare marches, sharp staccato brass and strings, high-contrast urgency",
     ),
+    "33-inflatable-ceramic-3d": (
+        120, "F", 0.56, 0.72,
+        "Warm boutique Rhodes electric piano and bright wooden marimba groove, pillowy soft studio kick, gentle brushed shaker, playful tactile 3D consumer product showcase",
+    ),
 }
 
 
