@@ -4,18 +4,29 @@ Every CodeFilm Studio deliverable ships **two loudness-matched 1080p60 MP4 maste
 1. **`<name>_1080p60.mp4`** — Music bed + key-matched procedural foley SFX (`RMS ~-17.3 to -17.5 dB`, `Peak <= -1.5 dBFS`, zero clipping)
 2. **`<name>_bgm_only_1080p60.mp4`** — Clean music bed only (matched RMS, video stream-copied via `-c:v copy` in <1s)
 
-## 1. Three-Tier Soundtrack Pipeline (Zero Suno Requirement)
-Every Style Pack works out of the box with **no external music account**. Resolve the BGM track in this exact priority order so production never blocks:
+## 1. Four-Tier Soundtrack Pipeline (Gemini Lyria + Zero-Key Fallback)
+Every Style Pack works out of the box with **no Suno account required**. Resolve the BGM track in this exact priority order so production never blocks:
 
-- **Tier 1 — User's Local Audio File (Recommended Free High-Quality Path)**:
-  - Accepts any local `.mp3` / `.wav` / `.m4a` / `.webm` (royalty-free tracks from Pixabay / Uppbeat / Artlist, or tracks exported from web Suno / Udio / CapCut).
+- **Tier 1 — User's Local Audio File (Zero-Cost High-Quality Path)**:
+  - Accepts any local `.mp3` / `.wav` / `.m4a` / `.webm` (royalty-free tracks or custom music).
   - Run `python3 scripts/beat_probe.py <input> <project>/bgm_48k.wav` to extract exact `T_START` onset, `BPM`, `BAR` duration, and the bar-by-bar RMS energy curve.
   - Align major narrative escalations (breakout shock, palette reveal, finale lockup) directly to the track's real bar transitions and resolution chord.
-- **Tier 2 — Optional AI Music MCP (e.g. Suno Pro V6, if installed & approved)**:
+- **Tier 2 — Native Gemini API · Lyria (`scripts/gemini_bgm.py`, Recommended AI Path)**:
+  - Uses only a standard `GEMINI_API_KEY` + `pip install "google-genai>=1.52.0"` — no external MCP server needed.
+  - Maps all 32 Pack IDs to trademark-safe vocal-free instrumental prompts, exact BPM, and musical keys:
+    ```bash
+    # Default: models/lyria-realtime-exp (locks exact BPM + musical scale, streams 48kHz stereo WAV)
+    python3 scripts/gemini_bgm.py --out <project>/bgm_48k.wav --style <pack_id> --duration 40 --probe --fallback-synth
+
+    # Optional: Lyria 3 full arrangement (lyria-3-clip-preview ~30s, or lyria-3-pro-preview full track)
+    python3 scripts/gemini_bgm.py --out <project>/bgm_48k.wav --style <pack_id> --mode pro --probe
+    ```
+  - Pass `--fallback-synth` in automated workflows so missing keys or SDKs seamlessly degrade to Tier 4 without failing the pipeline.
+- **Tier 3 — Optional Suno MCP (If Installed & Approved)**:
   - Only use if the user's environment has Suno MCP connected and the user approves generating a track.
   - Always use `duration: 42, duration_strict: false, instrumental: true` with **zero artist or brand names** in the style prompt, and screen via `audio-analysis` to reject accidental vocals.
-- **Tier 3 — Built-In Procedural BGM Synthesizer (`scripts/synth_bgm.py`, Zero-Dependency Fallback)**:
-  - If the user has neither a local audio file nor Suno MCP, run:
+- **Tier 4 — Built-In Procedural BGM Synthesizer (`scripts/synth_bgm.py`, 100% Offline Fallback)**:
+  - If the user has no local audio file and no API keys configured, run:
     ```bash
     python3 scripts/synth_bgm.py --out <project>/bgm_48k.wav --style <pack_id> --duration 40
     ```

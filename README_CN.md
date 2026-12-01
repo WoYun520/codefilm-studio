@@ -90,18 +90,19 @@ ln -s "$(pwd)" ~/.gemini/config/skills/codefilm-studio # Antigravity
 
 </details>
 
-## 音频方案（无需 Suno）
+## 音频方案（原生支持 Gemini Lyria · 本地音乐 · 离线合成）
 
 | 模式 | 说明 |
 |---|---|
-| **内置程序化合成（默认保底）** | 零配置 — [`scripts/synth_bgm.py`](scripts/synth_bgm.py) 用纯 NumPy 本地生成 4 段式配乐与同调性音效 |
-| **任意本地音乐（推荐）** | 扔入任意 `.mp3` / `.wav` / `.m4a` — [`scripts/beat_probe.py`](scripts/beat_probe.py) 自动测拍并让每个切镜踩点 |
+| **Gemini API · Lyria（推荐 AI 配乐）** | 只需 `GEMINI_API_KEY` — [`scripts/gemini_bgm.py`](scripts/gemini_bgm.py) 内置全部 32 套风格映射，支持 `lyria-realtime-exp` 精确锁死 BPM + 调性直出 48kHz WAV，或 Lyria 3（`clip` / `pro`）完整编曲 |
+| **任意本地音乐** | 扔入任意 `.mp3` / `.wav` / `.m4a` — [`scripts/beat_probe.py`](scripts/beat_probe.py) 自动测拍并让每个切镜踩点 |
+| **内置离线合成器（零 Key 保底）** | 零配置 — [`scripts/synth_bgm.py`](scripts/synth_bgm.py) 用纯 NumPy 本地生成 4 段式配乐与同调性音效 |
 | **Suno MCP（可选增强）** | 仅在已连接且用户同意时调用；已渲染成片也支持 `ffmpeg -c:v copy` 1 秒无损换歌 |
 
 ## 产物与依赖
 
 - **产物**：`*_1080p60.mp4`（配乐 + 音效）、`*_bgm_only_1080p60.mp4`（纯配乐）、单文件 HTML/WebGL2 源码、Python 音效脚本与 16 帧 `qa_sheet.png`。
-- **依赖**：Node.js 18+、Chrome/Chromium、Python 3.9+（`numpy`, `pillow`）、FFmpeg。
+- **依赖**：Node.js 18+、Chrome/Chromium、Python 3.9+（`numpy`, `pillow`；如需 Gemini Lyria 配乐可另装 `google-genai>=1.52.0`）、FFmpeg。
 
 ---
 

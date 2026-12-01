@@ -90,18 +90,19 @@ All previews below are real 1080p60 code renders.
 
 </details>
 
-## Audio (No Suno Required)
+## Audio (Gemini Lyria · Local · Offline Synth)
 
 | Mode | How it works |
 |---|---|
-| **Built-in Synth (Default)** | Zero setup — [`scripts/synth_bgm.py`](scripts/synth_bgm.py) generates style-matched 4-act BGM + foley locally with NumPy |
-| **Any Local Track (Recommended)** | Drop any `.mp3` / `.wav` / `.m4a` — [`scripts/beat_probe.py`](scripts/beat_probe.py) auto-detects BPM & bar energy to lock every cut |
+| **Gemini API · Lyria (Recommended AI)** | Just set `GEMINI_API_KEY` — [`scripts/gemini_bgm.py`](scripts/gemini_bgm.py) generates vocal-free BGM for all 32 styles with exact BPM + musical scale lock (`lyria-realtime-exp`) or full Lyria 3 arrangement (`lyria-3-clip-preview` / `lyria-3-pro-preview`) |
+| **Any Local Track** | Drop any `.mp3` / `.wav` / `.m4a` — [`scripts/beat_probe.py`](scripts/beat_probe.py) auto-detects BPM & bar energy to lock every cut |
+| **Built-in Offline Synth (Zero-Key Fallback)** | Zero setup — [`scripts/synth_bgm.py`](scripts/synth_bgm.py) generates style-matched 4-act BGM + foley locally with pure NumPy |
 | **Suno MCP (Optional)** | Used automatically only if installed & approved; swap any rendered BGM losslessly in 1s via `ffmpeg -c:v copy` |
 
 ## Outputs & Requirements
 
 - **Outputs**: `*_1080p60.mp4` (music + foley), `*_bgm_only_1080p60.mp4` (clean BGM), editable HTML/WebGL2 source, Python foley script, and 16-frame `qa_sheet.png`.
-- **Requires**: Node.js 18+, Chrome/Chromium, Python 3.9+ (`numpy`, `pillow`), FFmpeg.
+- **Requires**: Node.js 18+, Chrome/Chromium, Python 3.9+ (`numpy`, `pillow`; optional `google-genai>=1.52.0` for Gemini Lyria BGM), FFmpeg.
 
 ---
 

@@ -9,6 +9,7 @@ Usage:
   python3 scripts/beat_probe.py <input_audio> <out_48k.wav> [--bpm 124]
 """
 import argparse
+import os
 import subprocess
 import sys
 import wave
@@ -22,10 +23,14 @@ def main():
     ap.add_argument('--bpm', type=float, default=0.0, help='Optional known BPM hint (e.g. from Suno audio-analysis)')
     args = ap.parse_args()
 
-    subprocess.run([
-        'ffmpeg', '-y', '-i', args.input_audio,
-        '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', args.out_wav
-    ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    same_path = os.path.abspath(args.input_audio) == os.path.abspath(args.out_wav)
+    if same_path and args.out_wav.lower().endswith('.wav'):
+        pass
+    else:
+        subprocess.run([
+            'ffmpeg', '-y', '-i', args.input_audio,
+            '-ar', '48000', '-ac', '2', '-c:a', 'pcm_s16le', args.out_wav
+        ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     with wave.open(args.out_wav, 'rb') as w:
         sr = w.getframerate()

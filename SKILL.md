@@ -76,11 +76,12 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 1. **Select & Ground**:
    - Load ONLY `styles/<id>/style.md` + `references/craft-rules.md`.
    - Always replace reference placeholder copy/marks with the **user's real product name, metrics, copy, and assets**.
-2. **Acquire & Map Beat-Locked Audio (No Suno Required)**:
-   - Follow the 3-tier fallback in `references/audio-design.md` so production **never blocks** on missing plugins:
-     1. If the user provides a local `.mp3`/`.wav`/`.m4a` → run `python3 scripts/beat_probe.py <input_audio> <project>/bgm_48k.wav`.
-     2. Else if an AI music MCP (e.g. Suno) is connected and approved → generate & screen a vocal-free instrumental, then run `beat_probe.py`.
-     3. Else (default zero-dependency fallback) → synthesize a 4-act style-matched track locally via `python3 scripts/synth_bgm.py --out <project>/bgm_48k.wav --style <pack_id> --duration 40` (or use the pack's built-in pure-Python audio script if it needs no BGM file).
+2. **Acquire & Map Beat-Locked Audio (4-Tier Pipeline · Gemini Lyria Supported)**:
+   - Follow the 4-tier priority in `references/audio-design.md` so production **never blocks** on missing plugins:
+     1. **Local Audio**: If the user provides a `.mp3`/`.wav`/`.m4a` → run `python3 scripts/beat_probe.py <input_audio> <project>/bgm_48k.wav`.
+     2. **Gemini API · Lyria (Recommended AI Music)**: If `GEMINI_API_KEY` is set → run `python3 scripts/gemini_bgm.py --out <project>/bgm_48k.wav --style <pack_id> --duration 40 --probe --fallback-synth` (`--mode realtime` locks exact BPM + musical scale via `models/lyria-realtime-exp`; `--mode clip` / `--mode pro` uses Lyria 3).
+     3. **Optional Suno MCP**: Only if Suno MCP is connected and approved → generate & screen a vocal-free instrumental, then run `beat_probe.py`.
+     4. **Zero-Dependency Offline Synth (Default Fallback)**: Synthesize a 4-act style-matched track locally via `python3 scripts/synth_bgm.py --out <project>/bgm_48k.wav --style <pack_id> --duration 40` (or use the pack's built-in pure-Python audio script if it needs no BGM file).
    - Use the detected `T_START`, `BPM`, `BAR`, and energy curve so every major shot cut & escalation aligns to real musical bars.
 3. **Author Deterministic HTML/WebGL2 Engine + Key-Matched Foley Mixer**:
    - Adapt `styles/<id>/references/*.html` and `styles/<id>/scripts/*.py`.
