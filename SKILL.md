@@ -1,6 +1,6 @@
 ---
 name: codefilm-studio
-description: Zero-dependency pure-code WebGL2 & HTML5 Canvas 1080p60 commercial film studio for AI agents — 1 unified director skill backed by 33 trademark-safe on-demand aesthetic Style Packs (SaaS/AI tools, editorial manifestos, hardware/optics, fintech/markets, tactile 3D/gamified/sci-fi), composable optical/motion primitives, mandatory 16-frame visual QA, and dual-master beat-synced audio mixing (zero Blender, zero AI video credits). Use whenever the user asks to make a commercial launch film, product promo video, SaaS demo, hardware reveal, data explainer, or GitHub repo showcase in any named aesthetic style, or asks to recommend and mix styles for their product ("做个产品宣传片", "商业发布片", "纯代码视频", "SaaS 宣传视频", "硬件发布会视频", "金融终端视频", "产品演示大片", "codefilm-studio").
+description: Zero-dependency pure-code WebGL2 & HTML5 Canvas 1080p60 commercial film studio for AI agents — 1 unified director skill backed by 38 trademark-safe on-demand aesthetic Style Packs (SaaS/AI tools, dual-world Bilibili/YouTube UI tech explainers, editorial manifestos, collage, Tokyo 2-drum Risograph zines & investigative red-thread documentaries, hardware/optics/CAD, fintech/markets, tactile 3D/gamified/sci-fi), composable optical/motion primitives, mandatory 16-frame visual QA, and dual-master beat-synced audio mixing (zero Blender, zero AI video credits). Use whenever the user asks to make a commercial launch film, product promo video, SaaS demo, hardware reveal, data explainer, Bilibili/YouTube UI tech explainer, biography collage documentary, Tokyo Risograph zine film, investigative red-thread dossier film, or GitHub repo showcase in any named aesthetic style, or asks to recommend and mix styles for their product ("做个产品宣传片", "商业发布片", "纯代码视频", "SaaS 宣传视频", "硬件发布会视频", "金融终端视频", "产品演示大片", "杂志拼贴短片", "人物传记短片", "红线线索墙", "调查纪录片", "孔版印刷", "Risograph", "B站科技解说", "UI动效视频", "codefilm-studio").
 ---
 
 # CodeFilm Studio — Unified Pure-Code 1080p60 Commercial Film Director
@@ -15,7 +15,7 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 
 ---
 
-## 1. Style Pack Selector (33 Verified Packs · 5 Commercial Categories)
+## 1. Style Pack Selector (38 Verified Packs · 5 Commercial Categories)
 
 ### A. SaaS, AI Tools & Developer Cinema
 | Pack ID | Aesthetic Inspiration | Best For |
@@ -29,6 +29,7 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 | `07-elastic-zoom-demo` | Screen Studio Auto-Zoom Cursor Demo | Interactive SaaS walkthroughs & screen demos |
 | `08-editorial-teal-search` | Perplexity × Studio Freight "Stargazing" | AI search, deep research, citation engines |
 | `09-repo-showcase-grid` | Studio-White Open-Source Film + 6-Panel | GitHub repos, open-source README teasers |
+| `38-continuity-ui-explainer` | Continuity● Dual-World UI Tech Explainer (16:9 1080p60) | 3–5 min Bilibili/YouTube tech explainers, design-eng & open-source deep dives |
 
 ### B. Brand Manifesto, Editorial & Illustration
 | Pack ID | Aesthetic Inspiration | Best For |
@@ -41,6 +42,9 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 | `15-tactile-gouache-motion` | Ordinary Folk / BUCK Squash-Stretch | Friendly brand stories & warm vector explainers |
 | `16-editorial-data-explainer` | Vox Journalism Paper-Cutout | Data journalism, market & policy explainers |
 | `17-cinemascope-35mm-trailer` | A24 2.39:1 35mm Cinemascope | Prestige cinema teasers & dramatic brand stories |
+| `35-editorial-magazine-collage` | Vintage Halftone Magazine Collage (4:5 X-Native) | Biographies, company histories, voice-synced X documentaries |
+| `36-investigative-red-thread` | Dark Corkboard & Red-Thread Dossier (4:5 X-Native) | Financial crime, corporate scandals, boardroom & mystery dossiers |
+| `37-tokyo-risograph-zine` | Tokyo 2-Drum Halftone Risograph Zine (4:5 X-Native) | Tech/AI commentary, cultural essays, indie zine manifestos |
 
 ### C. Hardware, Optics & Tactile Industrial
 | Pack ID | Aesthetic Inspiration | Best For |
@@ -50,6 +54,7 @@ Produce studio-grade `1920×1080 @ 60fps` (`30–42s`) commercial launch films i
 | `20-glyph-dot-matrix` | Nothing Recessed LED Glyph Matrix | Industrial consumer electronics & audio gear |
 | `21-industrial-spec-manual` | Teenage Engineering / Dieter Rams | Technical spec sheets, synths, precision tools |
 | `22-optical-lens-monograph` | Leica Brass/Monochrome Monograph | Cameras, lenses, luxury craftsmanship |
+| `34-blueprint-cad-drafting` | ISO 128 Cyanotype CAD & 3D Exploded | Silicon/chips, robotics, precision hardware teardowns |
 
 ### D. Fintech, Markets & Tactical Telemetry
 | Pack ID | Aesthetic Inspiration | Best For |

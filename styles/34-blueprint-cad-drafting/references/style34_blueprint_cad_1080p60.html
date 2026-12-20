@@ -1,0 +1,913 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>CALIBER 01 — Precision CAD Blueprint & 3D Exploded Teardown (1080p60)</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #0B2242;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  canvas { display: block; width: 1920px; height: 1080px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="1920" height="1080"></canvas>
+<script>
+(() => {
+  const W = 1920, H = 1080, FPS = 60, TOTAL_FRAMES = 1920; // 32.00s @ 120.0 BPM
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+
+  const FONT_SANS = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif';
+  const FONT_MONO = '"SF Mono", ui-monospace, Menlo, Monaco, monospace';
+
+  // Deterministic PRNG for cotton-rag paper texture
+  function mulberry32(a) {
+    return function() {
+      let t = a += 0x6D2B79F5;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // Pre-generate subtle archival paper-tooth grain tile (deterministic!)
+  const grainCanvas = document.createElement('canvas');
+  grainCanvas.width = 256; grainCanvas.height = 256;
+  const gctx = grainCanvas.getContext('2d');
+  const gimg = gctx.createImageData(256, 256);
+  const rand = mulberry32(3401);
+  for (let i = 0; i < gimg.data.length; i += 4) {
+    const v = Math.floor(rand() * 255);
+    gimg.data[i] = v; gimg.data[i + 1] = v; gimg.data[i + 2] = v; gimg.data[i + 3] = 16;
+  }
+  gctx.putImageData(gimg, 0, 0);
+  const grainPattern = ctx.createPattern(grainCanvas, 'repeat');
+
+  // --- Theme Palettes (Cyanotype Prussian Blue vs Archival Drafting Vellum) ---
+  const THEME_BLUE = {
+    bg0: '#0E294D', bg1: '#081A33',
+    gridMinor: 'rgba(150, 205, 255, 0.055)',
+    gridMajor: 'rgba(165, 215, 255, 0.13)',
+    border: 'rgba(210, 234, 255, 0.42)',
+    ink: '#F2F7FC',
+    inkSec: 'rgba(168, 212, 248, 0.80)',
+    hidden: 'rgba(148, 198, 242, 0.34)',
+    axis: 'rgba(118, 186, 246, 0.62)',
+    dim: 'rgba(222, 239, 255, 0.84)',
+    fillSoft: 'rgba(12, 35, 66, 0.62)',
+    fillHighlight: 'rgba(244, 188, 78, 0.14)',
+    alert: '#F06449',
+    amber: '#F4BC4E',
+    ok: '#4CD6A0',
+    muted: 'rgba(176, 208, 236, 0.72)'
+  };
+  const THEME_VELLUM = {
+    bg0: '#F5F1E8', bg1: '#EAE4D7',
+    gridMinor: 'rgba(22, 42, 72, 0.045)',
+    gridMajor: 'rgba(22, 42, 72, 0.11)',
+    border: 'rgba(22, 42, 72, 0.38)',
+    ink: '#132642',
+    inkSec: 'rgba(32, 62, 102, 0.72)',
+    hidden: 'rgba(32, 62, 102, 0.28)',
+    axis: 'rgba(204, 72, 52, 0.55)',
+    dim: 'rgba(22, 42, 72, 0.82)',
+    fillSoft: 'rgba(245, 241, 232, 0.76)',
+    fillHighlight: 'rgba(218, 146, 28, 0.16)',
+    alert: '#CC3F28',
+    amber: '#C88416',
+    ok: '#1F875D',
+    muted: 'rgba(36, 56, 84, 0.66)'
+  };
+
+  const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const easeOutCubic = x => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+  const easeInOutCubic = x => { const t = clamp(x, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const spring = (t, f = 10.5, d = 5.4) => (t <= 0 ? 0 : 1 - Math.exp(-d * t) * Math.cos(f * t));
+
+  function rr(x, y, w, h, r) {
+    if (w <= 0 || h <= 0) { ctx.beginPath(); return; }
+    const rad = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  // --- 3D Mathematical CAD Camera Projection ---
+  // World coords: X right, Y depth/forward, Z up (engineering CAD Z-up convention!)
+  function makeCam(cx, cy, scale, yaw, pitch, persp = 0.00055) {
+    const cyaw = Math.cos(yaw), syaw = Math.sin(yaw);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    return {
+      cx, cy, scale, persp,
+      proj(x, y, z) {
+        // Rotate around Z (yaw), then around X (pitch)
+        const x1 = x * cyaw - y * syaw;
+        const y1 = x * syaw + y * cyaw;
+        const z1 = z;
+        const y2 = y1 * cp - z1 * sp;
+        const z2 = y1 * sp + z1 * cp;
+        const k = 1.0 / (1.0 - y2 * persp);
+        return { x: cx + x1 * scale * k, y: cy - z2 * scale * k, depth: y2, k };
+      }
+    };
+  }
+
+  // Draw a 3D polyline with optional progressive line-on reveal [0..1]
+  function stroke3D(cam, pts, opts = {}) {
+    const { color = '#FFFFFF', lw = 1.8, dash = [], closed = false, progress = 1.0, fill = null } = opts;
+    if (progress <= 0.002 || pts.length < 2) return;
+    const p2 = pts.map(([x, y, z]) => cam.proj(x, y, z));
+    const list = closed ? [...p2, p2[0]] : p2;
+
+    ctx.save();
+    ctx.beginPath();
+    if (progress >= 0.999) {
+      ctx.moveTo(list[0].x, list[0].y);
+      for (let i = 1; i < list.length; i++) ctx.lineTo(list[i].x, list[i].y);
+      if (closed) ctx.closePath();
+    } else {
+      let total = 0;
+      const lens = [];
+      for (let i = 1; i < list.length; i++) {
+        const d = Math.hypot(list[i].x - list[i - 1].x, list[i].y - list[i - 1].y);
+        lens.push(d); total += d;
+      }
+      let rem = total * progress;
+      ctx.moveTo(list[0].x, list[0].y);
+      for (let i = 1; i < list.length; i++) {
+        const seg = lens[i - 1];
+        if (rem >= seg) {
+          ctx.lineTo(list[i].x, list[i].y);
+          rem -= seg;
+        } else {
+          const u = seg > 0 ? rem / seg : 0;
+          ctx.lineTo(lerp(list[i - 1].x, list[i].x, u), lerp(list[i - 1].y, list[i].y, u));
+          break;
+        }
+      }
+    }
+    if (fill && progress > 0.85) {
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+    ctx.setLineDash(dash);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function circlePts(r, z, segs = 64, ox = 0, oy = 0, rot = 0) {
+    const out = [];
+    for (let i = 0; i < segs; i++) {
+      const a = rot + (i / segs) * Math.PI * 2;
+      out.push([ox + Math.cos(a) * r, oy + Math.sin(a) * r, z]);
+    }
+    return out;
+  }
+
+  function gearPts(rInner, rOuter, teeth, z, rot = 0, ox = 0, oy = 0) {
+    const out = [];
+    for (let i = 0; i < teeth; i++) {
+      const base = rot + (i / teeth) * Math.PI * 2;
+      const step = (Math.PI * 2) / teeth;
+      const a0 = base;
+      const a1 = base + step * 0.18;
+      const a2 = base + step * 0.34;
+      const a3 = base + step * 0.56;
+      const a4 = base + step * 0.72;
+      out.push([ox + Math.cos(a0) * rInner, oy + Math.sin(a0) * rInner, z]);
+      out.push([ox + Math.cos(a1) * rInner, oy + Math.sin(a1) * rInner, z]);
+      out.push([ox + Math.cos(a2) * rOuter, oy + Math.sin(a2) * rOuter, z]);
+      out.push([ox + Math.cos(a3) * rOuter, oy + Math.sin(a3) * rOuter, z]);
+      out.push([ox + Math.cos(a4) * rInner, oy + Math.sin(a4) * rInner, z]);
+    }
+    return out;
+  }
+
+  function drawCylinder3D(cam, r, z0, z1, th, opts = {}) {
+    const { ox = 0, oy = 0, rot = 0, ribs = 8, progress = 1.0, accent = null, fill = null } = opts;
+    const colMain = accent || th.ink;
+    // Bottom ring (subtle hidden-line dashed)
+    stroke3D(cam, circlePts(r, z0, 64, ox, oy, rot), { color: accent ? colMain : th.hidden, lw: 1.0, dash: [5, 4], closed: true, progress });
+    // Vertical ribs
+    for (let i = 0; i < ribs; i++) {
+      const a = rot + (i / ribs) * Math.PI * 2;
+      stroke3D(cam, [[ox + Math.cos(a) * r, oy + Math.sin(a) * r, z0], [ox + Math.cos(a) * r, oy + Math.sin(a) * r, z1]], {
+        color: accent ? colMain : th.inkSec, lw: 0.95, progress
+      });
+    }
+    // Top visible edge (ISO thick)
+    stroke3D(cam, circlePts(r, z1, 64, ox, oy, rot), { color: colMain, lw: 2.1, closed: true, progress, fill });
+  }
+
+  // --- Draw Complete 7-Layer Precision Mechanical Movement (CALIBER 01) ---
+  function drawCaliberAssembly(cam, th, state) {
+    const {
+      zOffs = [0, 0, 0, 0, 0, 0, 0], // Layer 0 (bottom baseplate) .. Layer 6 (top bezel)
+      spin = 0,
+      wobble = 0,     // eccentric wobble in mm (0.040 -> 0.000)
+      progress = 1.0,
+      highlightRotor = 0, // 0=normal, 1=alert red, 2=calibrating amber, 3=locked mint
+      screwDrop = 0,      // 0..1 extra height for dowel screws before torque lock
+      screwRot = 0,
+      showAxis = true
+    } = state;
+
+    // Central Z-axis chain-dot centerline
+    if (showAxis) {
+      const zMin = zOffs[0] - 48, zMax = zOffs[6] + 54;
+      stroke3D(cam, [[0, 0, zMin], [0, 0, zMax]], { color: th.axis, lw: 1.15, dash: [14, 5, 3, 5], progress });
+    }
+
+    // === LAYER 0: Machined Titanium Baseplate (Octagonal chamfered chassis + 4 mounting holes) ===
+    {
+      const z = zOffs[0];
+      const s = 128, ch = 26;
+      const oct = [
+        [-s + ch, -s], [s - ch, -s], [s, -s + ch], [s, s - ch],
+        [s - ch, s], [-s + ch, s], [-s, s - ch], [-s, -s + ch]
+      ];
+      stroke3D(cam, oct.map(([x, y]) => [x, y, z - 12]), { color: th.hidden, lw: 1.0, dash: [5, 4], closed: true, progress });
+      oct.forEach(([x, y]) => stroke3D(cam, [[x, y, z - 12], [x, y, z]], { color: th.inkSec, lw: 1.0, progress }));
+      stroke3D(cam, oct.map(([x, y]) => [x, y, z]), { color: th.ink, lw: 2.1, closed: true, progress, fill: th.fillSoft });
+      // Central bearing bore + recessed ring
+      stroke3D(cam, circlePts(96, z, 64), { color: th.inkSec, lw: 1.0, dash: [4, 4], closed: true, progress });
+      stroke3D(cam, circlePts(24, z, 36), { color: th.ink, lw: 1.5, closed: true, progress });
+      // 4 corner dowel holes
+      const hPos = [[-92, -92], [92, -92], [92, 92], [-92, 92]];
+      hPos.forEach(([hx, hy]) => {
+        stroke3D(cam, circlePts(11, z, 24, hx, hy), { color: th.ink, lw: 1.4, closed: true, progress });
+        stroke3D(cam, circlePts(6, z, 18, hx, hy), { color: th.inkSec, lw: 0.9, closed: true, progress });
+      });
+    }
+
+    // === LAYER 1: Main Barrel Gear (24 involute teeth + 5 weight-reduction spokes) ===
+    {
+      const z = zOffs[1];
+      const gRot = spin * 0.35;
+      stroke3D(cam, gearPts(86, 98, 24, z - 9, gRot), { color: th.hidden, lw: 0.85, dash: [4, 4], closed: true, progress });
+      stroke3D(cam, gearPts(86, 98, 24, z, gRot), { color: th.ink, lw: 1.9, closed: true, progress, fill: th.fillSoft });
+      stroke3D(cam, circlePts(72, z, 48), { color: th.inkSec, lw: 1.1, closed: true, progress });
+      stroke3D(cam, circlePts(22, z, 32), { color: th.ink, lw: 1.5, closed: true, progress });
+      for (let i = 0; i < 5; i++) {
+        const a = gRot + (i / 5) * Math.PI * 2;
+        stroke3D(cam, [[Math.cos(a) * 22, Math.sin(a) * 22, z], [Math.cos(a) * 72, Math.sin(a) * 72, z]], { color: th.ink, lw: 1.4, progress });
+      }
+    }
+
+    // === LAYER 2: Archimedean Oscillating Spiral Hairspring (4.5 turns!) ===
+    {
+      const z = zOffs[2];
+      const breathe = 1.0 + 0.045 * Math.sin(spin * 4.0);
+      const pts = [];
+      const steps = 110;
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        const ang = u * Math.PI * 2 * 4.5 + spin * 0.4;
+        const rad = (14 + u * 54) * breathe;
+        pts.push([Math.cos(ang) * rad, Math.sin(ang) * rad, z]);
+      }
+      stroke3D(cam, pts, { color: th.amber, lw: 1.55, progress });
+    }
+
+    // === LAYER 3: HERO BALANCE ROTOR (Ø 38.0 mm — Center of Tolerance Story!) ===
+    {
+      const z = zOffs[3];
+      const rRot = -spin * 0.85;
+      // Eccentric wobble visually shifts rotor axis in Acts 1-3 until shaved to ±0.002 mm!
+      const ox = Math.cos(spin * 2.6) * wobble * 240;
+      const oy = Math.sin(spin * 2.6) * wobble * 240;
+      const colR = highlightRotor === 1 ? th.alert
+                 : highlightRotor === 2 ? th.amber
+                 : highlightRotor === 3 ? th.ok : th.ink;
+      const fillR = highlightRotor === 1 ? 'rgba(240, 100, 73, 0.14)'
+                  : highlightRotor === 2 ? th.fillHighlight
+                  : highlightRotor === 3 ? 'rgba(76, 214, 160, 0.14)' : th.fillSoft;
+
+      drawCylinder3D(cam, 108, z - 10, z, th, { ox, oy, rot: rRot, ribs: 12, progress, accent: colR, fill: fillR });
+      stroke3D(cam, circlePts(92, z, 60, ox, oy), { color: colR, lw: 1.3, closed: true, progress });
+      stroke3D(cam, circlePts(20, z, 28, ox, oy), { color: colR, lw: 1.6, closed: true, progress });
+      // 3 precision airfoil balance spokes + perimeter poise weights
+      for (let i = 0; i < 3; i++) {
+        const a = rRot + (i / 3) * Math.PI * 2;
+        stroke3D(cam, [[ox + Math.cos(a) * 20, oy + Math.sin(a) * 20, z], [ox + Math.cos(a) * 92, oy + Math.sin(a) * 92, z]], {
+          color: colR, lw: 2.0, progress
+        });
+      }
+      for (let i = 0; i < 6; i++) {
+        const a = rRot + (i / 6) * Math.PI * 2 + 0.52;
+        stroke3D(cam, circlePts(5.5, z + 1, 16, ox + Math.cos(a) * 100, oy + Math.sin(a) * 100), { color: colR, lw: 1.3, closed: true, progress });
+      }
+    }
+
+    // === LAYER 4: Escapement Wheel (18 sharp sawtooth radial teeth @ 8Hz cadence) ===
+    {
+      const z = zOffs[4];
+      const eRot = spin * 1.4;
+      stroke3D(cam, gearPts(56, 70, 18, z - 6, eRot), { color: th.hidden, lw: 0.85, dash: [4, 4], closed: true, progress });
+      stroke3D(cam, gearPts(56, 70, 18, z, eRot), { color: th.ink, lw: 1.8, closed: true, progress, fill: th.fillSoft });
+      stroke3D(cam, circlePts(16, z, 24), { color: th.ink, lw: 1.4, closed: true, progress });
+      for (let i = 0; i < 4; i++) {
+        const a = eRot + (i / 4) * Math.PI * 2;
+        stroke3D(cam, [[Math.cos(a) * 16, Math.sin(a) * 16, z], [Math.cos(a) * 56, Math.sin(a) * 56, z]], { color: th.inkSec, lw: 1.2, progress });
+      }
+    }
+
+    // === LAYER 5: Upper Sculpted Bridge Plate (curved span + central ruby jewel collar) ===
+    {
+      const z = zOffs[5];
+      const bridge = [];
+      for (let i = 0; i <= 16; i++) {
+        const a = lerp(-0.55, 0.55, i / 16);
+        bridge.push([Math.cos(a) * 116, Math.sin(a) * 44, z]);
+      }
+      for (let i = 0; i <= 16; i++) {
+        const a = lerp(Math.PI - 0.55, Math.PI + 0.55, i / 16);
+        bridge.push([Math.cos(a) * 116, Math.sin(a) * 44, z]);
+      }
+      stroke3D(cam, bridge.map(([x, y]) => [x, y, z - 8]), { color: th.hidden, lw: 0.9, dash: [4, 4], closed: true, progress });
+      stroke3D(cam, bridge, { color: th.ink, lw: 2.0, closed: true, progress, fill: th.fillSoft });
+      // Central ruby jewel bearing collar
+      drawCylinder3D(cam, 22, z - 4, z + 5, th, { ribs: 6, progress, accent: th.amber });
+      stroke3D(cam, circlePts(10, z + 5, 24), { color: th.alert, lw: 1.6, closed: true, progress });
+      // End bridge screw holes
+      [-94, 94].forEach(sx => stroke3D(cam, circlePts(8, z, 20, sx, 0), { color: th.ink, lw: 1.3, closed: true, progress }));
+    }
+
+    // === LAYER 6: Top Chamfered Sapphire Bezel Ring (Ø 40.0 mm + 12 index notches) ===
+    {
+      const z = zOffs[6];
+      drawCylinder3D(cam, 122, z - 10, z, th, { ribs: 12, progress });
+      stroke3D(cam, circlePts(104, z, 64), { color: th.inkSec, lw: 1.35, closed: true, progress });
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        stroke3D(cam, [[Math.cos(a) * 106, Math.sin(a) * 106, z], [Math.cos(a) * 120, Math.sin(a) * 120, z]], {
+          color: (i % 3 === 0) ? th.ink : th.inkSec, lw: (i % 3 === 0) ? 2.0 : 1.0, progress
+        });
+      }
+    }
+
+    // === 4 Corner Titanium Dowel Screws (descend & torque-lock in Act 4!) ===
+    if (screwDrop > 0.001 || zOffs[6] < 65) {
+      const sz = zOffs[0] + 12 + screwDrop * 120;
+      const hPos = [[-92, -92], [92, -92], [92, 92], [-92, 92]];
+      hPos.forEach(([hx, hy]) => {
+        if (screwDrop > 0.01) {
+          stroke3D(cam, [[hx, hy, zOffs[0]], [hx, hy, sz]], { color: th.axis, lw: 0.9, dash: [4, 4], progress });
+        }
+        drawCylinder3D(cam, 10, sz - 10, sz, th, { ox: hx, oy: hy, ribs: 4, progress, accent: (screwDrop < 0.02 && highlightRotor === 3) ? th.ok : th.ink });
+        // Screw slot rotating 180° during torque lock
+        const dx = Math.cos(screwRot) * 8, dy = Math.sin(screwRot) * 8;
+        stroke3D(cam, [[hx - dx, hy - dy, sz], [hx + dx, hy + dy, sz]], { color: th.amber, lw: 1.6, progress });
+      });
+    }
+  }
+
+  // --- ISO 128 Dimension Line with Filled Drafting Arrowheads ---
+  function drawDimension(x1, y1, x2, y2, label, th, accent = null) {
+    const col = accent || th.dim;
+    ctx.save();
+    ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.25;
+    // Main dimension line
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    // Extension witness ticks
+    const ang = Math.atan2(y2 - y1, x2 - x1);
+    const nx = -Math.sin(ang), ny = Math.cos(ang);
+    [[x1, y1], [x2, y2]].forEach(([px, py]) => {
+      ctx.beginPath(); ctx.moveTo(px - nx * 14, py - ny * 14); ctx.lineTo(px + nx * 14, py + ny * 14); ctx.stroke();
+    });
+    // Razor-sharp arrowheads
+    const arrow = (px, py, dir) => {
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px + Math.cos(dir + 0.28) * 12, py + Math.sin(dir + 0.28) * 12);
+      ctx.lineTo(px + Math.cos(dir - 0.28) * 12, py + Math.sin(dir - 0.28) * 12);
+      ctx.closePath(); ctx.fill();
+    };
+    arrow(x1, y1, ang);
+    arrow(x2, y2, ang + Math.PI);
+
+    // Centered label with clean cutout backdrop
+    const mx = (x1 + x2) * 0.5, my = (y1 + y2) * 0.5;
+    ctx.font = `600 18px ${FONT_MONO}`;
+    const tw = ctx.measureText(label).width;
+    rr(mx - tw * 0.5 - 12, my - 15, tw + 24, 30, 4);
+    ctx.fillStyle = th.bg0; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 1.0; ctx.stroke();
+    ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(label, mx, my + 1);
+    ctx.restore();
+  }
+
+  // --- Bent 45° ISO Leader Callout with Hollow BOM Balloon ---
+  function drawLeader(px, py, bx, by, num, text, th, accent = null) {
+    const col = accent || th.ink;
+    ctx.save();
+    ctx.strokeStyle = col; ctx.lineWidth = 1.25;
+    const elbowX = bx + (px < bx ? -46 : 46);
+    ctx.beginPath();
+    ctx.moveTo(px, py); ctx.lineTo(elbowX, by); ctx.lineTo(bx, by);
+    ctx.stroke();
+    // Anchor dot on 3D part
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2); ctx.fill();
+
+    // BOM Balloon circle
+    const dir = px < bx ? 1 : -1;
+    const cx = bx + dir * 18;
+    ctx.beginPath(); ctx.arc(cx, by, 15, 0, Math.PI * 2);
+    ctx.fillStyle = th.bg0; ctx.fill();
+    ctx.strokeStyle = col; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = col; ctx.font = `700 13px ${FONT_MONO}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(num, cx, by + 0.5);
+
+    // Clean single-line engineering part label with subtle sheet cutout so grid/lines never clash
+    ctx.font = `500 15px ${FONT_MONO}`;
+    const tw = ctx.measureText(text).width;
+    const tx = cx + dir * 24;
+    const rx = dir > 0 ? tx - 4 : tx - tw - 4;
+    ctx.fillStyle = th.bg0;
+    ctx.fillRect(rx, by - 10, tw + 8, 20);
+    ctx.textAlign = dir > 0 ? 'left' : 'right';
+    ctx.fillStyle = accent || th.inkSec;
+    ctx.fillText(text, tx, by + 1);
+    ctx.restore();
+  }
+
+  // --- Draw Authentic ISO 128 Sheet Background, Grid, Border Zones & Title Block ---
+  function drawDraftingSheet(th, revStr, tolStr, statusKind, actTitle) {
+    const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.45, 120, W * 0.5, H * 0.5, 1180);
+    bgGrad.addColorStop(0, th.bg0);
+    bgGrad.addColorStop(1, th.bg1);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Fine cotton-rag / cyanotype paper grain
+    ctx.save();
+    ctx.fillStyle = grainPattern;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    // Minor (25px) & Major (100px) millimeter CAD grid inside inner frame
+    const pad = 42;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(pad, pad, W - pad * 2, H - pad * 2); ctx.clip();
+    ctx.strokeStyle = th.gridMinor; ctx.lineWidth = 1;
+    for (let x = pad; x <= W - pad; x += 25) { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); }
+    for (let y = pad; y <= H - pad; y += 25) { ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); }
+    ctx.strokeStyle = th.gridMajor; ctx.lineWidth = 1;
+    for (let x = pad; x <= W - pad; x += 100) { ctx.beginPath(); ctx.moveTo(x, pad); ctx.lineTo(x, H - pad); ctx.stroke(); }
+    for (let y = pad; y <= H - pad; y += 100) { ctx.beginPath(); ctx.moveTo(pad, y); ctx.lineTo(W - pad, y); ctx.stroke(); }
+    ctx.restore();
+
+    // Outer & inner ISO 128 border + zone index channel (A-D, 1-8)
+    ctx.strokeStyle = th.border; ctx.lineWidth = 1.4;
+    ctx.strokeRect(20, 20, W - 40, H - 40);
+    ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2);
+
+    ctx.fillStyle = th.muted; ctx.font = `600 11px ${FONT_MONO}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const cols = 8, rows = 4;
+    for (let i = 0; i < cols; i++) {
+      const zx = pad + (i + 0.5) * ((W - pad * 2) / cols);
+      ctx.fillText(String(i + 1), zx, 31);
+      ctx.fillText(String(i + 1), zx, H - 31);
+      if (i > 0) {
+        const lx = pad + i * ((W - pad * 2) / cols);
+        ctx.beginPath(); ctx.moveTo(lx, 20); ctx.lineTo(lx, pad); ctx.moveTo(lx, H - pad); ctx.lineTo(lx, H - 20); ctx.stroke();
+      }
+    }
+    ['A', 'B', 'C', 'D'].forEach((ch, i) => {
+      const zy = pad + (i + 0.5) * ((H - pad * 2) / rows);
+      ctx.fillText(ch, 31, zy);
+      ctx.fillText(ch, W - 31, zy);
+      if (i > 0) {
+        const ly = pad + i * ((H - pad * 2) / rows);
+        ctx.beginPath(); ctx.moveTo(20, ly); ctx.lineTo(pad, ly); ctx.moveTo(W - pad, ly); ctx.lineTo(W - 20, ly); ctx.stroke();
+      }
+    });
+
+    // Top-left crisp engineering sheet header
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = th.ink; ctx.font = `700 18px ${FONT_MONO}`;
+    ctx.fillText('CALIBER 01', 68, 76);
+    ctx.fillStyle = th.muted; ctx.font = `500 14px ${FONT_MONO}`;
+    ctx.fillText(`//  ${actTitle}`, 202, 76);
+
+    // Bottom-right ISO 128 Engineering Title Block (pinned cleanly inside border!)
+    const bx = W - pad - 410, by = H - pad - 88, bw = 410, bh = 88;
+    ctx.fillStyle = th.bg0; ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = th.border; ctx.lineWidth = 1.4;
+    ctx.strokeRect(bx, by, bw, bh);
+    ctx.beginPath();
+    ctx.moveTo(bx, by + 44); ctx.lineTo(bx + bw, by + 44);
+    ctx.moveTo(bx + 235, by); ctx.lineTo(bx + 235, by + bh);
+    ctx.moveTo(bx + 325, by); ctx.lineTo(bx + 325, by + 44);
+    ctx.stroke();
+
+    ctx.fillStyle = th.muted; ctx.font = `500 10px ${FONT_MONO}`;
+    ctx.fillText('ASSEMBLY', bx + 12, by + 13);
+    ctx.fillText('REV', bx + 247, by + 13);
+    ctx.fillText('SCALE', bx + 337, by + 13);
+    ctx.fillText('TOLERANCE', bx + 12, by + 57);
+    ctx.fillText('STATUS', bx + 247, by + 57);
+
+    ctx.fillStyle = th.ink; ctx.font = `700 15px ${FONT_MONO}`;
+    ctx.fillText('MICRO-ROTOR ESCAPEMENT', bx + 12, by + 31);
+    ctx.fillText(revStr, bx + 247, by + 31);
+    ctx.fillText('4 : 1', bx + 337, by + 31);
+
+    const stCol = statusKind === 'alert' ? th.alert : (statusKind === 'ok' ? th.ok : th.amber);
+    ctx.fillStyle = stCol; ctx.font = `700 15px ${FONT_MONO}`;
+    ctx.fillText(tolStr, bx + 12, by + 75);
+
+    ctx.beginPath(); ctx.arc(bx + 254, by + 74, 4.5, 0, Math.PI * 2); ctx.fill();
+    const stTxt = statusKind === 'alert' ? 'OUT OF SPEC' : (statusKind === 'ok' ? 'IN SPEC' : 'CALIBRATING');
+    ctx.fillText(stTxt, bx + 266, by + 75);
+  }
+
+  // --- Act 2 Helper: Authentic 45° Cross-Hatched Section A-A View ---
+  function drawSectionAA(x, y, w, h, th, wobble, t) {
+    ctx.save();
+    ctx.strokeStyle = th.border; ctx.lineWidth = 1.2;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = th.muted; ctx.font = `600 13px ${FONT_MONO}`;
+    ctx.fillText('SECTION A–A  ·  BEARING HOUSING & SHAFT', x + 18, y + 26);
+
+    const cx = x + w * 0.5, cy = y + h * 0.56;
+    // Central vertical axis
+    ctx.strokeStyle = th.axis; ctx.setLineDash([12, 4, 3, 4]); ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(cx, y + 48); ctx.lineTo(cx, y + h - 22); ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Draw cross-hatched left & right machined casing walls
+    const drawHatchedBox = (rx, ry, rw, rh) => {
+      ctx.save();
+      ctx.beginPath(); ctx.rect(rx, ry, rw, rh); ctx.clip();
+      ctx.strokeStyle = th.inkSec; ctx.lineWidth = 0.9;
+      for (let d = -rh; d < rw + rh; d += 10) {
+        ctx.beginPath(); ctx.moveTo(rx + d, ry + rh); ctx.lineTo(rx + d + rh, ry); ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = th.ink; ctx.lineWidth = 2.0;
+      ctx.strokeRect(rx, ry, rw, rh);
+    };
+    drawHatchedBox(cx - 210, cy - 36, 92, 72);
+    drawHatchedBox(cx + 118, cy - 36, 92, 72);
+
+    // Central shaft & vibrating balance rotor disc showing eccentric offset in red!
+    const wobPx = Math.sin(t * 9.0) * wobble * 360;
+    ctx.strokeStyle = th.ink; ctx.lineWidth = 2.0;
+    ctx.strokeRect(cx - 18, cy - 78, 36, 156);
+    // Eccentric rotor cross-section bar
+    ctx.fillStyle = 'rgba(240, 100, 73, 0.20)';
+    ctx.fillRect(cx - 110 + wobPx, cy - 12, 220, 24);
+    ctx.strokeStyle = th.alert; ctx.lineWidth = 2.2;
+    ctx.strokeRect(cx - 110 + wobPx, cy - 12, 220, 24);
+
+    // Callout arrow showing gap asymmetry
+    drawDimension(cx - 118, cy - 58, cx + 118, cy - 58, 'Δe = +0.040 mm', th, th.alert);
+    ctx.restore();
+  }
+
+  // --- Render One Complete Scene Pass into a Given Theme (Enables Exposure Wipe!) ---
+  function renderWorld(th, t, forceVellumLockup = false) {
+    let revStr = 'REV A', tolStr = '±0.040 mm', statusKind = 'alert', actTitle = 'INITIAL CAD DRAFT · TOLERANCE AUDIT';
+    if (t >= 17.50) { revStr = 'REV B'; tolStr = '±0.002 mm'; statusKind = 'ok'; }
+    else if (t >= 14.50) { revStr = 'REV A→B'; tolStr = '±0.018 mm'; statusKind = 'cal'; }
+
+    if (t < 6.0) actTitle = 'ACT 01 · TOLERANCE AUDIT (REV A)';
+    else if (t < 12.0) actTitle = 'ACT 02 · ISO FIRST-ANGLE ORTHOGRAPHIC PROJECTION';
+    else if (t < 19.0) actTitle = 'ACT 03 · 7-LAYER AXIAL EXPLODED ASSEMBLY';
+    else if (t < 25.0) actTitle = 'ACT 04 · PRECISION RE-ASSEMBLY & TORQUE LOCK';
+    else actTitle = 'ACT 05 · ARCHIVAL VELLUM RELEASE (REV B)';
+
+    // Live tolerance readout string during Act 3 micrometer shave (15.2..17.5s)
+    if (t >= 15.20 && t < 17.50) {
+      const u = smooth(15.20, 17.50, t);
+      const val = lerp(0.040, 0.002, u);
+      tolStr = `±${val.toFixed(3)} mm`;
+    }
+
+    drawDraftingSheet(th, revStr, tolStr, statusKind, actTitle);
+
+    // --- ACT 1 (0–6s): Line-On Hero Blueprint -> REV A Wobble Alert at t=3.2s ---
+    if (t < 6.0) {
+      const drawP = easeOutCubic(clamp(t / 2.2, 0, 1));
+      const alertOn = smooth(3.15, 3.45, t);
+      const wobble = 0.040 * alertOn;
+      const cam = makeCam(W * 0.5, H * 0.50, 2.35, 0.45 + t * 0.14, 0.58, 0.00055);
+      drawCaliberAssembly(cam, th, {
+        zOffs: [-24, -12, -2, 8, 18, 28, 38],
+        spin: t * 1.8,
+        wobble,
+        progress: drawP,
+        highlightRotor: alertOn > 0.2 ? 1 : 0,
+        screwDrop: 0,
+        showAxis: true
+      });
+
+      // Dynamic outer diameter dimension bar
+      if (t > 1.8) {
+        const a = smooth(1.8, 2.3, t);
+        ctx.save(); ctx.globalAlpha = a;
+        const diamTxt = alertOn > 0.2 ? 'Ø 38.040 mm  (Δ +0.040)' : 'Ø 38.000 mm  NOMINAL';
+        drawDimension(W * 0.5 - 285, 222, W * 0.5 + 285, 222, diamTxt, th, alertOn > 0.2 ? th.alert : null);
+        ctx.restore();
+      }
+      // Quiet bottom-left story subtitle
+      if (t > 2.4) {
+        ctx.save(); ctx.globalAlpha = smooth(2.4, 3.0, t) * (1 - smooth(5.55, 5.95, t));
+        ctx.fillStyle = alertOn > 0.3 ? th.alert : th.ink;
+        ctx.font = `600 44px ${FONT_SANS}`;
+        ctx.fillText(alertOn > 0.3 ? '0.040 mm off-axis.' : 'Caliber 01.', 76, 922);
+        ctx.fillStyle = th.muted; ctx.font = `400 22px ${FONT_SANS}`;
+        ctx.fillText(alertOn > 0.3 ? 'Enough to stall an 8 Hz escapement.' : 'Seven machined coaxial planes.', 78, 962);
+        ctx.restore();
+      }
+      return;
+    }
+
+    // --- ACT 2 (6–12s): ISO 3-View Orthographic Projection (Top Plan + Section A-A + Iso 3D) ---
+    if (t < 12.0) {
+      const at = t - 6.0;
+      const enter = easeOutCubic(clamp(at / 0.65, 0, 1));
+      const wobble = 0.040;
+
+      // Left Panel: TOP VIEW (Plan, pitch = PI/2 straight down!)
+      const lx = 68, ly = 112, lw = 840, lh = 800;
+      ctx.strokeStyle = th.border; ctx.lineWidth = 1.2;
+      ctx.strokeRect(lx, ly, lw, lh);
+      ctx.fillStyle = th.muted; ctx.font = `600 13px ${FONT_MONO}`;
+      ctx.fillText('TOP VIEW  ·  PLAN PROJECTION (Z-AXIS)', lx + 18, ly + 26);
+
+      const camTop = makeCam(lx + lw * 0.5, ly + lh * 0.52, 2.55 * (0.92 + 0.08 * enter), 0, Math.PI * 0.5, 0.0);
+      drawCaliberAssembly(camTop, th, {
+        zOffs: [0, 0, 0, 0, 0, 0, 0],
+        spin: t * 1.6,
+        wobble,
+        highlightRotor: 1,
+        showAxis: false
+      });
+      // Red eccentric offset crosshair & leader balloon pinpointing offending rotor!
+      const ox = lx + lw * 0.5 + Math.cos(t * 1.6 * 2.6) * wobble * 240 * 2.55;
+      const oy = ly + lh * 0.52 - Math.sin(t * 1.6 * 2.6) * wobble * 240 * 2.55;
+      ctx.strokeStyle = th.alert; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(lx + lw * 0.5, ly + lh * 0.52); ctx.lineTo(ox, oy); ctx.stroke();
+      drawLeader(ox + 108, oy - 92, lx + lw - 242, ly + 86, '04', 'ROTOR · Δ+0.040', th, th.alert);
+
+      // Top-Right Panel: SECTION A-A with authentic 45° diagonal cross-hatching
+      drawSectionAA(936, 112, 916, 376, th, wobble, t);
+
+      // Bottom-Right Panel: Live Isometric 3D Viewport
+      const ix = 936, iy = 516, iw = 916, ih = 396;
+      ctx.strokeStyle = th.border; ctx.lineWidth = 1.2;
+      ctx.strokeRect(ix, iy, iw, ih);
+      ctx.fillStyle = th.muted; ctx.font = `600 13px ${FONT_MONO}`;
+      ctx.fillText('ISOMETRIC 3D  ·  LIVE KINEMATIC SYNC', ix + 18, iy + 26);
+      const camIso = makeCam(ix + iw * 0.5, iy + ih * 0.54, 1.50, 0.65 + at * 0.22, 0.52, 0.0005);
+      drawCaliberAssembly(camIso, th, {
+        zOffs: [-22, -10, 0, 10, 20, 30, 40],
+        spin: t * 1.6,
+        wobble,
+        highlightRotor: 1,
+        showAxis: true
+      });
+      return;
+    }
+
+    // --- ACT 3 (12–19s): 7-Layer Z-Axis Exploded Assembly + Live Micrometer Shave to ±0.002 mm! ---
+    if (t < 19.0) {
+      const at = t - 12.0;
+      const exp = easeInOutCubic(clamp(at / 1.85, 0, 1));
+      const calU = smooth(3.20, 5.50, at); // t=15.20 -> 17.50
+      const locked = at >= 5.50;
+      const wobble = lerp(0.040, 0.0, calU);
+
+      // 7 cleanly separated Z heights
+      const zClosed = [-24, -12, -2, 8, 18, 28, 38];
+      const zOpen   = [-210, -142, -74, 0, 74, 142, 210];
+      const zOffs = zClosed.map((zc, i) => lerp(zc, zOpen[i], exp));
+
+      const cam = makeCam(W * 0.5, H * 0.52, 1.56, 0.58 + at * 0.10, 0.44, 0.00045);
+      drawCaliberAssembly(cam, th, {
+        zOffs,
+        spin: t * 1.4,
+        wobble,
+        highlightRotor: locked ? 3 : (at > 2.4 ? 2 : 1),
+        screwDrop: exp * 0.65,
+        showAxis: true
+      });
+
+      // 7 Crisp non-overlapping ISO BOM Leader Callouts (alternating Left / Right!)
+      if (exp > 0.35) {
+        const la = smooth(0.35, 0.85, exp);
+        ctx.save(); ctx.globalAlpha = la;
+        const specs = [
+          { idx: 6, side: 1,  num: '01', name: 'SAPPHIRE BEZEL · Ø40.0' },
+          { idx: 5, side: -1, num: '02', name: 'UPPER BRIDGE & RUBY' },
+          { idx: 4, side: 1,  num: '03', name: '18T ESCAPEMENT WHEEL' },
+          { idx: 3, side: -1, num: '04', name: locked ? 'BALANCE ROTOR · ±0.002' : 'BALANCE ROTOR · CALIBRATING', hl: locked ? th.ok : th.amber },
+          { idx: 2, side: 1,  num: '05', name: '4.5-TURN HAIRSPRING' },
+          { idx: 1, side: -1, num: '06', name: '24T MAIN BARREL GEAR' },
+          { idx: 0, side: 1,  num: '07', name: 'TI-6AL-4V BASEPLATE' }
+        ];
+        specs.forEach(sp => {
+          const anchor = cam.proj(sp.side * 102, 0, zOffs[sp.idx]);
+          const bx = sp.side > 0 ? W * 0.5 + 310 : W * 0.5 - 310;
+          drawLeader(anchor.x, anchor.y, bx, anchor.y, sp.num, sp.name, th, sp.hl || null);
+        });
+        ctx.restore();
+      }
+
+      // Live Vernier Caliper / Micrometer Bar locked across Layer 04 during calibration (t=14.6..18.8s)
+      if (at >= 2.6) {
+        const ca = smooth(2.6, 3.1, at);
+        const pL = cam.proj(-108, 0, zOffs[3]);
+        const pR = cam.proj( 108, 0, zOffs[3]);
+        const curDiam = lerp(38.040, 38.000, calU);
+        const curErr  = lerp(0.040, 0.002, calU);
+        ctx.save(); ctx.globalAlpha = ca;
+        const colCal = locked ? th.ok : th.amber;
+        drawDimension(pL.x, 152, pR.x, 152, `Ø ${curDiam.toFixed(3)} ± ${curErr.toFixed(3)} mm`, th, colCal);
+        // Subtle vertical caliper laser rails down to rotor edges
+        ctx.strokeStyle = colCal; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.0; ctx.globalAlpha = ca * 0.55;
+        ctx.beginPath(); ctx.moveTo(pL.x, 168); ctx.lineTo(pL.x, pL.y); ctx.moveTo(pR.x, 168); ctx.lineTo(pR.x, pR.y); ctx.stroke();
+        ctx.restore();
+      }
+
+      // Story caption bottom-left
+      ctx.save(); ctx.globalAlpha = smooth(0.4, 1.0, at) * (1 - smooth(6.5, 6.95, at));
+      ctx.fillStyle = locked ? th.ok : th.ink;
+      ctx.font = `600 40px ${FONT_SANS}`;
+      ctx.fillText(locked ? 'Locked to ±0.002 mm.' : 'Isolate. Re-machine.', 76, 922);
+      ctx.fillStyle = th.muted; ctx.font = `400 21px ${FONT_SANS}`;
+      ctx.fillText(locked ? 'Zero radial runout across 7 coaxial planes.' : 'Shaving eccentric error on Plane 04.', 78, 960);
+      ctx.restore();
+      return;
+    }
+
+    // --- ACT 4 (19–25s): Sequential Spring Re-Assembly & 4-Screw Torque Lock ---
+    if (t < 25.0) {
+      const at = t - 19.0;
+      const zClosed = [-24, -12, -2, 8, 18, 28, 38];
+      const zOpen   = [-210, -142, -74, 0, 74, 142, 210];
+      // Each layer snaps down sequentially every 0.50s (synced to metal snap foley!)
+      const zOffs = zClosed.map((zc, i) => {
+        if (i === 0) return zc;
+        const snapT = (i - 1) * 0.50 + 0.35;
+        const u = clamp((at - snapT) / 0.42, 0, 1);
+        return lerp(zOpen[i], zc, spring(u * 1.4, 10.0, 6.2));
+      });
+      // 4 titanium dowel screws descend & rotate 180° at at=3.6..4.5s (t=22.6..23.5s)
+      const screwDrop = (1.0 - smooth(3.4, 4.1, at)) * 0.65;
+      const screwRot = smooth(4.0, 4.6, at) * Math.PI;
+      const torqueDone = at >= 4.15;
+
+      const cam = makeCam(W * 0.5, H * 0.51, lerp(1.56, 2.28, smooth(0.0, 4.5, at)), 1.28 + at * 0.16, lerp(0.44, 0.56, smooth(0.0, 4.5, at)), 0.0005);
+      drawCaliberAssembly(cam, th, {
+        zOffs,
+        spin: t * 2.2,
+        wobble: 0.0,
+        highlightRotor: 3,
+        screwDrop,
+        screwRot,
+        showAxis: true
+      });
+
+      if (torqueDone) {
+        ctx.save(); ctx.globalAlpha = smooth(4.15, 4.55, at);
+        drawDimension(W * 0.5 - 240, 200, W * 0.5 + 240, 200, 'TORQUE 1.40 N·m  ·  LOCKED', th, th.ok);
+        ctx.restore();
+      }
+      ctx.save(); ctx.globalAlpha = smooth(0.3, 0.8, at) * (1 - smooth(5.55, 5.95, at));
+      ctx.fillStyle = th.ink; ctx.font = `600 42px ${FONT_SANS}`;
+      ctx.fillText(torqueDone ? 'True coaxial mesh.' : 'Sequential lock.', 76, 922);
+      ctx.fillStyle = th.muted; ctx.font = `400 21px ${FONT_SANS}`;
+      ctx.fillText(torqueDone ? 'Four titanium pins torqued to 1.40 N·m.' : 'Seven layers converging along Z.', 78, 960);
+      ctx.restore();
+      return;
+    }
+
+    // --- ACT 5 (25–32s): Cyanotype -> Archival Vellum Release & REV B Approval Stamp ---
+    const at = t - 25.0;
+    const shiftL = easeInOutCubic(clamp((at - 0.35) / 1.45, 0, 1));
+    const camX = lerp(W * 0.5, W * 0.32, shiftL);
+    const cam = makeCam(camX, H * 0.52, lerp(2.28, 2.15, shiftL), 2.24 + at * 0.15, 0.56, 0.0005);
+    drawCaliberAssembly(cam, th, {
+      zOffs: [-24, -12, -2, 8, 18, 28, 38],
+      spin: t * 2.0,
+      wobble: 0.0,
+      highlightRotor: forceVellumLockup ? 0 : 3,
+      screwDrop: 0,
+      screwRot: Math.PI,
+      showAxis: true
+    });
+
+    // Right-side clean archival brand lockup & stamped REV B seal
+    if (at >= 1.25) {
+      const e1 = smooth(1.25, 2.05, at);
+      const e2 = smooth(1.65, 2.40, at);
+      const lx = 1040;
+
+      ctx.save(); ctx.globalAlpha = e1;
+      ctx.fillStyle = th.ink;
+      ctx.font = `700 104px ${FONT_SANS}`;
+      ctx.fillText('CALIBER 01', lx, 445 + (1 - e1) * 18);
+      ctx.restore();
+
+      ctx.save(); ctx.globalAlpha = e2;
+      ctx.fillStyle = th.muted;
+      ctx.font = `400 32px ${FONT_SANS}`;
+      ctx.fillText('Precision is felt before it is seen.', lx + 4, 514 + (1 - e2) * 14);
+
+      ctx.fillStyle = th.inkSec;
+      ctx.font = `500 16px ${FONT_MONO}`;
+      ctx.fillText('Ø 38.000 ± 0.002 mm   ·   8 Hz COAXIAL ESCAPEMENT   ·   REV B', lx + 4, 566 + (1 - e2) * 10);
+      ctx.restore();
+
+      // Solid physical engineering Approval Stamp slamming down at t=27.60s (at=2.60s)!
+      if (at >= 2.55) {
+        const stU = clamp((at - 2.55) / 0.25, 0, 1);
+        const sc = lerp(1.38, 1.0, easeOutCubic(stU));
+        ctx.save();
+        ctx.globalAlpha = smooth(2.55, 2.70, at);
+        ctx.translate(lx + 168, 668);
+        ctx.rotate(-0.075);
+        ctx.scale(sc, sc);
+        rr(-164, -38, 328, 76, 8);
+        ctx.strokeStyle = th.alert; ctx.lineWidth = 3.2; ctx.stroke();
+        rr(-157, -31, 314, 62, 5);
+        ctx.lineWidth = 1.1; ctx.stroke();
+        ctx.fillStyle = th.alert;
+        ctx.font = `700 24px ${FONT_MONO}`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('APPROVED · REV B', 0, -6);
+        ctx.font = `600 12px ${FONT_MONO}`;
+        ctx.fillText('TOLERANCE VERIFIED ±0.002 MM', 0, 17);
+        ctx.restore();
+      }
+    }
+  }
+
+  function renderFrame(frame) {
+    const f = clamp(Math.floor(frame), 0, TOTAL_FRAMES - 1);
+    const t = f / FPS;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1.0;
+
+    // Smooth vertical Architectural Exposure Wipe (t = 25.40 -> 26.75s): Cyanotype Blue -> Warm Archival Vellum!
+    if (t < 25.40) {
+      renderWorld(THEME_BLUE, t, false);
+    } else if (t >= 26.75) {
+      renderWorld(THEME_VELLUM, t, true);
+    } else {
+      const wipeX = W * easeInOutCubic((t - 25.40) / 1.35);
+      // Right side: outgoing Cyanotype Blue
+      ctx.save();
+      ctx.beginPath(); ctx.rect(wipeX, 0, W - wipeX, H); ctx.clip();
+      renderWorld(THEME_BLUE, t, false);
+      ctx.restore();
+      // Left side: developing Warm Archival Vellum
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, wipeX, H); ctx.clip();
+      renderWorld(THEME_VELLUM, t, true);
+      ctx.restore();
+      // Crisp luminous exposure bar seam
+      ctx.save();
+      const grad = ctx.createLinearGradient(wipeX - 28, 0, wipeX + 28, 0);
+      grad.addColorStop(0, 'rgba(244, 188, 78, 0)');
+      grad.addColorStop(0.5, 'rgba(244, 188, 78, 0.55)');
+      grad.addColorStop(1, 'rgba(244, 188, 78, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(wipeX - 28, 0, 56, H);
+      ctx.strokeStyle = '#F4BC4E'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(wipeX, 0); ctx.lineTo(wipeX, H); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  window.__RENDER_FRAME = renderFrame;
+  window.renderFrame = renderFrame;
+  window.setFrame = renderFrame;
+  renderFrame(960);
+})();
+</script>
+</body>
+</html>

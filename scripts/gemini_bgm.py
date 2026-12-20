@@ -206,6 +206,10 @@ STYLE_PROFILES = {
         120, "F", 0.56, 0.72,
         "Warm boutique Rhodes electric piano and bright wooden marimba groove, pillowy soft studio kick, gentle brushed shaker, playful tactile 3D consumer product showcase",
     ),
+    "34-blueprint-cad-drafting": (
+        120, "Dm", 0.46, 0.52,
+        "Precision Swiss horology minimalist score, intimate felt piano arpeggios, crisp clockwork mechanical ticks, subtle warm cello sustain, aerospace engineering clarity",
+    ),
 }
 
 

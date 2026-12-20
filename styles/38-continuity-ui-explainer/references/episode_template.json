@@ -1,0 +1,155 @@
+{
+  "title": "AI 写的界面为什么一眼假？拆解开源 60fps 动效系统 Continuity●",
+  "voice": "zh-CN-YunxiNeural",
+  "rate": "+8%",
+  "pitch": "+0Hz",
+  "gap_sec": 0.42,
+  "intro_pad": 0.65,
+  "outro_pad": 1.60,
+  "segments": [
+    {
+      "id": "s01_hook",
+      "chapter": 0,
+      "theme": "dark",
+      "en_sub": "AI writes UI fast — yet you can spot the template feel in one second.",
+      "keywords": ["一眼假", "廉价模板味", "第一秒"],
+      "vo_text": "你有没有发现一个很微妙的现象？现在 AI 写前端代码已经快到离谱，但很多页面你点开第一秒，就能闻出一股挥之不去的廉价模板味。"
+    },
+    {
+      "id": "s02_three_sins",
+      "chapter": 0,
+      "theme": "light",
+      "en_sub": "Three fatal tells: 0ms hard cuts, layout thrashing, and cheap nested boxes.",
+      "keywords": ["零毫秒硬切", "重排掉帧", "灰框套白框"],
+      "vo_text": "并不是配色不够好看，而是交互里藏着三个致命破绽：状态切换全靠零毫秒硬切，强行改宽高触发页面重排掉帧，再加上一层又一层灰框套白框的塑料质感。"
+    },
+    {
+      "id": "s03_root_cause",
+      "chapter": 0,
+      "theme": "dark",
+      "en_sub": "What's missing isn't static beauty — it's physical continuity between states.",
+      "keywords": ["物理连续性", "60 帧", "Continuity"],
+      "vo_text": "问题从来不在静态截图里。真正拉开大厂旗舰产品和普通 AI 页面差距的，是两个状态之间的物理连续性。今天我们直接拆解一个刚刚开源的 60 帧动效系统：Continuity。"
+    },
+    {
+      "id": "s04_law1_spring",
+      "chapter": 1,
+      "theme": "light",
+      "en_sub": "Law 1: GPU-only transform & opacity, driven by interruptible spring physics.",
+      "keywords": ["零重排弹簧物理", "GPU 合成层", "阻尼弹簧"],
+      "vo_text": "第一条铁律叫零重排弹簧物理。所有动画死守 GPU 合成层的位移、缩放和透明度，彻底禁止修改宽高；并且用阻尼弹簧替代死板曲线，哪怕中途突然反向点击，动量也能顺滑接管。"
+    },
+    {
+      "id": "s05_law2_opacity",
+      "chapter": 1,
+      "theme": "light",
+      "en_sub": "Law 2: Anti-ghosting opacity window — old exits 0–30%, new enters 50–100%.",
+      "keywords": ["防重影透明度错峰", "百分之三十", "后半程"],
+      "vo_text": "第二条铁律叫防重影透明度错峰。很多人做卡片展开时，新旧文字在半空中糊成一团。正确解法是旧内容在前百分之三十迅速退场，中间留白给容器变形，新内容在后半程干脆落位。"
+    },
+    {
+      "id": "s06_law3_geometry",
+      "chapter": 1,
+      "theme": "light",
+      "en_sub": "Law 3: Concentric radii (R_out = R_in + padding) and layered optical elevation.",
+      "keywords": ["同心圆角", "外圆角", "内边距", "半像素高光"],
+      "vo_text": "第三条铁律是同心圆角与光学层级。外圆角必须严格等于内圆角加上内边距，再配合多层漫反射阴影和半像素高光描边，彻底告别廉价灰框，让每个组件像真实材质一样长在画布上。"
+    },
+    {
+      "id": "s07_flip_compare",
+      "chapter": 2,
+      "theme": "light",
+      "en_sub": "Default AI pops a 0ms modal; Continuity● FLIP anchors your eye to the same object.",
+      "keywords": ["零毫秒弹窗", "FLIP 共享元素", "弹性舒展"],
+      "vo_text": "来看实战对比。左边是默认 AI 的零毫秒弹窗，点击瞬间眼睛完全丢失焦点；右边换成 FLIP 共享元素展开，同一张卡片从原位弹性舒展成详情页，你的视线自始至终稳稳锚定在同一个物体上。"
+    },
+    {
+      "id": "s08_chart_island",
+      "chapter": 2,
+      "theme": "light",
+      "en_sub": "Zero-redraw chart expansion and auto-height Dynamic Island state morphing.",
+      "keywords": ["零重绘图表展开", "自适应高度灵动岛", "液滴"],
+      "vo_text": "这套物理直觉可以无缝迁移到高频组件里。左边是零重绘图表展开，缩略柱条直接拔高成完整数据视图；右边是自适应高度灵动岛，胶囊在波形、计时和部署通知之间像液滴一样自然呼吸。"
+    },
+    {
+      "id": "s09_morph_dock",
+      "chapter": 2,
+      "theme": "light",
+      "en_sub": "Magnetic pull, in-place morphing buttons, and a Gaussian magnification dock.",
+      "keywords": ["磁吸偏转", "无缝变形", "高斯曲线放大程序坞"],
+      "vo_text": "再看触感物理。指针靠近按钮会产生克制的磁吸偏转，点击后原地无缝变形为加载态与成功胶囊；下方则是高斯曲线放大程序坞，光标滑过时，图标按正态分布平滑隆起，零生硬跳变。"
+    },
+    {
+      "id": "s10_optics_lens",
+      "chapter": 3,
+      "theme": "dark",
+      "en_sub": "True WebGL2 SDF liquid glass: convex refraction, RGB dispersion, Fresnel rims.",
+      "keywords": ["实时光学透镜", "有向距离场", "凸面折射", "色散彩边"],
+      "vo_text": "接下来进入最惊艳的光学与硬件章节。普通毛玻璃只是死板的模糊滤镜，而这里的实时光学透镜用有向距离场计算边缘法线，让文字穿过玻璃胶囊时产生真实凸面折射、色散彩边和菲涅尔高光。"
+    },
+    {
+      "id": "s11_fluted_and_wire",
+      "chapter": 3,
+      "theme": "dark",
+      "en_sub": "Fluted ribbed glass curtains and horizontal-tangent elastic Bézier node wires.",
+      "keywords": ["长虹玻璃", "柱面折射", "弹性贝塞尔"],
+      "vo_text": "左侧是长虹玻璃柱面折射，每一道竖棱都在实时切割背后的光球；右侧则是弹性贝塞尔节点连线，无论节点如何拖拽，控制柄始终保持水平张力，光脉冲沿着曲线平稳穿梭。"
+    },
+    {
+      "id": "s12_hardware_led",
+      "chapter": 3,
+      "theme": "dark",
+      "en_sub": "Dieter Rams physical toggle & Nothing 17×17 recessed LED matrix in pure code.",
+      "keywords": ["博朗实体开关", "Nothing", "点阵圆盘", "猩红指示灯"],
+      "vo_text": "第八章把博朗实体开关和 Nothing 十七乘十七点阵圆盘，全部用纯代码还原进了网页。从凹陷滑槽的微弱过冲，到克制的一点猩红指示灯，每颗像素都有真实的工业触感。"
+    },
+    {
+      "id": "s13_voice_thinking",
+      "chapter": 4,
+      "theme": "dark",
+      "en_sub": "Edition 9.0 AI Agent Native: breathing voice fluid orb & calm thinking-trace fold.",
+      "keywords": ["原生智能体交互", "语音流体光球", "思考链折叠"],
+      "vo_text": "面向二零二六年的 AI 产品，项目专门新增了第九章原生智能体交互。左侧是跟随语调呼吸的语音流体光球；右侧是冷静的思考链折叠，推理结束瞬间丝滑收拢，绝不打断用户的阅读视线。"
+    },
+    {
+      "id": "s14_diff_swarm",
+      "chapter": 4,
+      "theme": "dark",
+      "en_sub": "Streaming inline code diff review and multi-agent swarm topology visualization.",
+      "keywords": ["流式代码差异审阅", "多智能体蜂群拓扑", "空间运动轨迹"],
+      "vo_text": "在开发与协作场景里，你可以直接复用流式代码差异审阅，以及多智能体蜂群拓扑调度。任务分发、并行执行与结果汇总，全都化作一眼看懂的空间运动轨迹。"
+    },
+    {
+      "id": "s15_wall_6x6",
+      "chapter": 4,
+      "theme": "dark",
+      "en_sub": "9 Editions · 56 interactive specimens with bilingual AI prompts & motion curves.",
+      "keywords": ["九大篇章", "五十六项", "双语 AI 提示词"],
+      "vo_text": "九大篇章，五十六项实时可交互动效标本，每一项都内置中英双语 AI 提示词、运动曲线与最小代码配方。点击就能在双屏对照工坊里慢放拆解。"
+    },
+    {
+      "id": "s16_odometer_install",
+      "chapter": 5,
+      "theme": "dark",
+      "en_sub": "One command installs the skill into Claude Code, Cursor, Codex & Antigravity.",
+      "keywords": ["AI Agent 技能包", "一行命令", "物理连续性"],
+      "vo_text": "更重要的是，它不只是用来欣赏的案例集，还是一个现成的 AI Agent 技能包。终端里敲下这一行命令，就能直接装进 Claude Code、Cursor 或 Antigravity，让 AI 下次写界面自带物理连续性。"
+    },
+    {
+      "id": "s17_cheatsheet",
+      "chapter": 5,
+      "theme": "light",
+      "en_sub": "Pause & screenshot: The 9-Edition Continuity● Cheat Sheet & 3 Physical Laws.",
+      "keywords": ["一页速查表", "暂停截图收藏", "三条物理铁律"],
+      "vo_text": "最后给你留一张九大篇章一页速查表，建议暂停截图收藏。不管是空间展开、流体变形、实时光学，还是智能体交互，下次给 AI 提需求时，直接点名对应章节和三条物理铁律就行。"
+    },
+    {
+      "id": "s18_outro",
+      "chapter": 5,
+      "theme": "dark",
+      "en_sub": "Repo & live museum in description · Like, Subscribe & Star on GitHub.",
+      "keywords": ["开源仓库", "点赞收藏", "GitHub"],
+      "vo_text": "开源仓库和在线标本馆链接我都放在了简介和置顶评论里。如果这期内容帮你找回了做界面的手感，欢迎点赞收藏、去 GitHub 点颗 Star，我们下期见。"
+    }
+  ]
+}
